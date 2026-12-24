@@ -74,7 +74,7 @@ loom {
 
     mixin {
         useLegacyMixinAp = true
-        defaultRefmapName.set("sound_physics_perfected.refmap.json")
+        defaultRefmapName.set("${mod.id}.refmap.json")
     }
 
     runConfigs.all {
@@ -365,7 +365,7 @@ tasks.processResources {
 
     props.forEach(inputs::property)
 
-    filesMatching("**/lang/en_us.json") { // Defaults description to English translation
+    filesMatching("**/lang/*.json") {
         expand(props)
         filteringCharset = "UTF-8"
     }

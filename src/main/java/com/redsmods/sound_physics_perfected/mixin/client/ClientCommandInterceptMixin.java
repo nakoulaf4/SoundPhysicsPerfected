@@ -28,7 +28,8 @@ public abstract class ClientCommandInterceptMixin {
     private void spp$interceptClientCommand(String command, CallbackInfo ci) {
         if (command == null) return;
         String trimmed = command.trim();
-        if (!trimmed.equalsIgnoreCase("spp") && !trimmed.toLowerCase(Locale.ROOT).startsWith("spp ")) {
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (!lower.equals("usp") && !lower.startsWith("usp ") && !lower.equals("spp") && !lower.startsWith("spp ")) {
             return;
         }
         ci.cancel();
@@ -46,16 +47,16 @@ public abstract class ClientCommandInterceptMixin {
             case "overlay" -> {
                 cfg.showF3Overlay = !cfg.showF3Overlay;
                 Config.CONFIG.save();
-                mc.player.displayClientMessage(Component.literal("[SPP] F3 overlay: " + (cfg.showF3Overlay ? "ON" : "OFF")), false);
+                mc.player.displayClientMessage(Component.literal("[USP] F3 overlay: " + (cfg.showF3Overlay ? "ON" : "OFF")), false);
             }
             case "reload" -> {
                 AcousticMaterialClassifier.invalidateCache();
                 pipeline.requestBackendReload();
-                mc.player.displayClientMessage(Component.literal("[SPP] Reloaded acoustic engine & invalidated block cache."), false);
+                mc.player.displayClientMessage(Component.literal("[USP] Reloaded acoustic engine & invalidated block cache."), false);
             }
             case "backend" -> {
                 if (parts.length < 3) {
-                    mc.player.displayClientMessage(Component.literal("[SPP] Current backend mode: " + cfg.acousticBackend + " (active: " + pipeline.getActiveBackendLabel() + "). Usage: /spp backend <auto|native|java>"), false);
+                    mc.player.displayClientMessage(Component.literal("[USP] Current backend mode: " + cfg.acousticBackend + " (active: " + pipeline.getActiveBackendLabel() + "). Usage: /usp backend <auto|native|java>"), false);
                     return;
                 }
                 switch (parts[2].toLowerCase(Locale.ROOT)) {
@@ -63,15 +64,15 @@ public abstract class ClientCommandInterceptMixin {
                     case "native", "native_only", "rust" -> cfg.acousticBackend = AcousticBackendMode.NATIVE_ONLY;
                     case "java", "java_only", "fallback" -> cfg.acousticBackend = AcousticBackendMode.JAVA_ONLY;
                     default -> {
-                        mc.player.displayClientMessage(Component.literal("[SPP] Unknown backend: " + parts[2] + ". Use auto, native, or java."), false);
+                        mc.player.displayClientMessage(Component.literal("[USP] Unknown backend: " + parts[2] + ". Use auto, native, or java."), false);
                         return;
                     }
                 }
                 Config.CONFIG.save();
                 pipeline.requestBackendReload();
-                mc.player.displayClientMessage(Component.literal("[SPP] Switched backend mode to " + cfg.acousticBackend + "."), false);
+                mc.player.displayClientMessage(Component.literal("[USP] Switched backend mode to " + cfg.acousticBackend + "."), false);
             }
-            default -> mc.player.displayClientMessage(Component.literal("[SPP] Commands: /spp status | /spp backend <auto|native|java> | /spp overlay | /spp reload"), false);
+            default -> mc.player.displayClientMessage(Component.literal("[USP] Commands: /usp status | /usp backend <auto|native|java> | /usp overlay | /usp reload"), false);
         }
     }
 }

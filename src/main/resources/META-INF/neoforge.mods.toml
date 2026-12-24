@@ -7,7 +7,7 @@ license = "${license}"
 modId = "${id}"
 version = "${version}"
 displayName = "${name}"
-authors = "RedLife"
+authors = "nakoulaf4 (fork of Sound Physics Perfected by RedLife, MIT)"
 description = "${description}"
 logoFile = "assets/${id}/icon.png"
 

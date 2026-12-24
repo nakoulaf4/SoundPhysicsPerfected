@@ -188,11 +188,11 @@ public final class AcousticPipeline {
     public String formatF3Line() {
         AcousticFrameSnapshot snap = publishedOutput.get();
         if (snap == null || !snap.valid) {
-            return "[SPP] Backend: " + activeBackendLabel + " (warming up)";
+            return "[USP] Backend: " + activeBackendLabel + " (warming up)";
         }
         float tickUs = snap.lastTickNanos / 1000.0f;
         return String.format(Locale.ROOT,
-                "[SPP] %s | %.1f us | Sec: %d | Cache: %.1f%% (%d/%d) | Src: %d | Enc: %.0f%%",
+                "[USP] %s | %.1f us | Sec: %d | Cache: %.1f%% (%d/%d) | Src: %d | Enc: %.0f%%",
                 snap.backendName,
                 tickUs,
                 snap.loadedSections,
@@ -206,11 +206,11 @@ public final class AcousticPipeline {
     public String formatDetailedStatus() {
         AcousticFrameSnapshot snap = publishedOutput.get();
         if (snap == null || !snap.valid) {
-            return "Sound Physics Perfected | Backend: " + activeBackendLabel + " | No frames processed yet.";
+            return "Unbound Sound Physics | Backend: " + activeBackendLabel + " | No frames processed yet.";
         }
         float tickUs = snap.lastTickNanos / 1000.0f;
         return String.format(Locale.ROOT,
-                "SPP Engine: %s (tier=%d) | Tick: %.1f us | Sections: %d | Cache hit: %.1f%% (%d hits, %d misses) | Sources: %d | RT60: %.2fs | Sky: %.0f%% | MFP: %.1fm",
+                "Unbound Sound Physics: %s (tier=%d) | Tick: %.1f us | Sections: %d | Cache hit: %.1f%% (%d hits, %d misses) | Sources: %d | RT60: %.2fs | Sky: %.0f%% | MFP: %.1fm",
                 snap.backendName,
                 snap.simdTier,
                 tickUs,
@@ -300,7 +300,7 @@ public final class AcousticPipeline {
                 mode.toFactoryMode(),
                 8,
                 materialLutBuf,
-                msg -> SoundPhysicsPerfected.DEBUG_LOGGER.info("[SPP Acoustic] {}", msg)
+                msg -> SoundPhysicsPerfected.DEBUG_LOGGER.info("[USP Acoustic] {}", msg)
         );
         activeBackendLabel = engine.getBackendName();
         return engine;

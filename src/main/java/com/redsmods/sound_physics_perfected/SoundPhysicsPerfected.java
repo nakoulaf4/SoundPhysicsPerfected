@@ -33,7 +33,7 @@ import net.minecraftforge.fml.common.Mod;
 *///?}
 public class SoundPhysicsPerfected /*? if fabric {*/ /*implements ModInitializer *//*?}*/ {
 
-    public static final String MOD_ID = "sound_physics_perfected";
+    public static final String MOD_ID = "unbound_sound_physics";
     public static final Logger DEBUG_LOGGER = LoggerFactory.getLogger(MOD_ID);
 
     //? if fabric {

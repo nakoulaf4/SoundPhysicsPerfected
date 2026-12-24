@@ -1,6 +1,6 @@
 {
-  "category.sound_physics_perfected.own_voice": "Own voice",
-  "category.sound_physics_perfected.own_voice.description": "The volume of your own voice",
+  "category.unbound_sound_physics.own_voice": "Own voice",
+  "category.unbound_sound_physics.own_voice.description": "The volume of your own voice",
 
   "modmenu.descriptionTranslation.${id}": "${description}",
   "${id}": {

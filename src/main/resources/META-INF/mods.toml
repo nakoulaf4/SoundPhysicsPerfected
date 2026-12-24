@@ -7,21 +7,21 @@ license = "${license}"
 modId = "${id}"
 version = "${version}"
 displayName = "${name}"
-authors = "RedLife"
+authors = "nakoulaf4 (fork of Sound Physics Perfected by RedLife, MIT)"
 description = "${description}"
 logoFile = "assets/${id}/icon.png"
 
-[[dependencies.sound_physics_perfected]]
+[[dependencies.${id}]]
 modId="forge"
 mandatory=true
 versionRange="[40,)"
 ordering="NONE"
 side="BOTH"
 
-[[dependencies.sound_physics_perfected]]
+[[dependencies.${id}]]
 modId="minecraft"
 mandatory=true
-versionRange="{mcdep}"
+versionRange="${mcdep}"
 ordering="NONE"
 side="BOTH"
 

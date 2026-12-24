@@ -6,6 +6,6 @@ import org.spongepowered.asm.mixin.connect.IMixinConnector;
 public class MixinConnector implements IMixinConnector {
     @Override
     public void connect() {
-        Mixins.addConfiguration("sound_physics_perfected.mixins.json");
+        Mixins.addConfiguration("unbound_sound_physics.mixins.json");
     }
 }

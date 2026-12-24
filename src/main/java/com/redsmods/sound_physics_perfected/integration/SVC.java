@@ -37,12 +37,12 @@ public class SVC implements VoicechatPlugin {
 
     @Override
     public String getPluginId() {
-        return "soundphysicsperfected";
+        return "unbound_sound_physics";
     }
 
     @Override
     public void initialize(VoicechatApi api) {
-        System.out.println("Initializing Sound Physics Perfected Voice Chat integration");
+        System.out.println("Initializing Unbound Sound Physics Voice Chat integration");
         audioChannels.clear();
 //        fxHandler = new OpenALEffectsHandler();
     }
@@ -61,9 +61,9 @@ public class SVC implements VoicechatPlugin {
         var ownVoice = event.getVoicechat().volumeCategoryBuilder()
                 .setId(OWN_VOICE_CATEGORY)
                 .setName("Own voice")
-                .setNameTranslationKey("category.sound_physics_perfected.own_voice")
+                .setNameTranslationKey("category.unbound_sound_physics.own_voice")
                 .setDescription("The volume of your own voice")
-                .setDescriptionTranslationKey("category.sound_physics_remastered.own_voice.description")
+                .setDescriptionTranslationKey("category.unbound_sound_physics.own_voice.description")
                 .build();
         event.getVoicechat().registerVolumeCategory(ownVoice);
     }

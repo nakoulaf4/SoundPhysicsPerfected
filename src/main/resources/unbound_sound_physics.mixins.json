@@ -2,7 +2,7 @@
 	"required": true,
 	"package": "com.redsmods.sound_physics_perfected.mixin.client",
 	"compatibilityLevel": "JAVA_17",
-	"refmap": "sound_physics_perfected.refmap.json",
+	"refmap": "unbound_sound_physics.refmap.json",
 	"client": [
 		"BlockStateBaseMixin",
 		"ClientCommandInterceptMixin",

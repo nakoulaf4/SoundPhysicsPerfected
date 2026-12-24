@@ -5,9 +5,10 @@
 	"name": "${name}",
 	"description": "${description}",
 	"authors": [
-		"RedLife"
+		"nakoulaf4"
 	],
 	"contributors": [
+		"RedLife (Original Sound Physics Perfected, MIT)",
 		"Souldbminer",
 		"Tellinq"
 	],

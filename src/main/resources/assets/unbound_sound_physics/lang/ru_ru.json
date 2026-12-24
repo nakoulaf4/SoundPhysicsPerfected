@@ -1,0 +1,112 @@
+{
+  "category.unbound_sound_physics.own_voice": "Свой голос",
+  "category.unbound_sound_physics.own_voice.description": "Громкость собственного голоса",
+
+  "modmenu.descriptionTranslation.${id}": "${description}",
+  "${id}": {
+    "${id}": "${name}",
+    "config": {
+      "unit": {
+        "meters_per_second": "%s м/с",
+        "multiplier": "%sx",
+        "hertz": "%s Гц",
+        "blocks": "%s бл.",
+        "ticks": "%s тиков",
+        "steps": "%s шагов",
+        "rays": "%s лучей",
+        "chunks": "%s чанков",
+        "semitones": "%s пт.",
+        "milliseconds": "%s мс"
+      }
+    }
+  },
+  "yacl3.config": {
+    "enum": {
+      "RedsAttenuationType": {
+        "inverse_square": "Обратных квадратов",
+        "linear": "Линейное",
+        "vercidium_linear": "Vercidium (линейное)",
+        "vercidium_inverse_square": "Vercidium (обратных квадратов)"
+      },
+      "DebugType": {
+        "off": "Выкл",
+        "chat": "Чат",
+        "action_bar": "Панель действий"
+      },
+      "LegacyReverb": {
+        "modern": "Современный",
+        "version140": "1.4.0",
+        "version100": "1.0.0"
+      },
+      "AcousticBackendMode": {
+        "auto": "Авто (Rust + Java фоллбэк)",
+        "native_only": "Только нативный (Rust + JNI)",
+        "java_only": "Только Java (фоллбэк)"
+      }
+    },
+    "${id}:config": {
+      "category": {
+        "general": "Основные настройки",
+        "general.group": {
+          "engine": "Акустический движок",
+          "main": "Главные",
+          "permeation": "Проницаемость",
+          "doppler": "Эффект Доплера"
+        },
+        "reverb_tuning": "Настройка реверберации",
+        "reverb_tuning.group": {
+          "main": "Основные",
+          "global": "Глобальные",
+          "distance_and_attenuation": "Дистанция и затухание",
+          "room_size_and_volume": "Размер и объём помещения",
+          "reverb_timing": "Задержки реверберации",
+          "gain_and_strength": "Усиление и сила",
+          "diffusion": "Диффузия",
+          "density": "Плотность",
+          "frequency_response": "АЧХ",
+          "echo": "Эхо",
+          "modulation": "Модуляция",
+          "frequency_references": "Опорные частоты",
+          "rolloff": "Спад",
+          "rt60": "Расчёт RT60",
+          "interpolation_weights": "Веса интерполяции"
+        },
+        "voicechat": "Голосовой чат",
+        "voicechat.group": {
+          "main": "Основные"
+        },
+        "blacklist": "Чёрный список",
+        "blacklist.group": {
+          "main": "Основные"
+        }
+      },
+      "acousticBackend": "Бэкенд акустического движка",
+      "acousticBackend.description": "AUTO использует высокоскоростное Rust + JNI SIMD ядро с бесшовным откатом на zero-allocation Pure-Java.",
+      "showF3Overlay": "Показывать диагностику в F3",
+      "showF3Overlay.description": "Отображает активный бэкенд, время тика (мкс), число секций, попадания в кэш и активные источники в F3.",
+      "raysCast": "Количество лучей",
+      "raysBounced": "Количество отскоков",
+      "maxRayLength": "Макс. дальность луча",
+      "procRange": "Радиус обработки",
+      "tickRate": "Частота обновлений",
+      "volumeMultiplier": "Множитель громкости",
+      "reverb": "Реверберация",
+      "permeation": "Проницаемость сквозь стены",
+      "maxBlocksPermeated": "Макс. толщина проницаемости",
+      "permeationAbsorption": "Коэффициент поглощения",
+      "barrierAsAir": "Барьер как воздух",
+      "maxSounds": "Макс. активных звуков",
+      "bounceAbsorptionMultiplier": "Сохранение энергии отскока",
+      "disableFXOnUI": "Отключить FX для интерфейса",
+      "useExplosionResistance": "Поглощение по материалам",
+      "doppler": "Эффект Доплера",
+      "dopplerStrength": "Сила эффекта Доплера",
+      "dopplerMaxSemitones": "Макс. сдвиг тона",
+      "dopplerSmoothingMs": "Сглаживание скорости",
+      "voicechatReverb": "Реверберация голосового чата",
+      "voicechatReverbSelf": "Реверберация собственного голоса",
+      "voicechatMuffle": "Приглушение голосового чата",
+      "voicechatMuffleVolume": "Снижение громкости за стенами"
+    }
+  }
+}

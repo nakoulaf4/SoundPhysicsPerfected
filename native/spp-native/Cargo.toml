@@ -3,7 +3,7 @@ name = "spp-native"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "High-performance zero-copy Rust acoustic raytracing and permeation core for Sound Physics Perfected"
+description = "Unbound Sound Physics: zero-copy Rust SIMD acoustic raytracing and permeation core"
 
 [lib]
 name = "spp_native"

@@ -1,17 +1,32 @@
-## A Ray Traced audio implementation in Minecraft. 
-This is dissimilar to Sound Physics mod because the raycasting is cast from player rather than sound sources (which is theoretically more optimized). Reverb is as accurate as possible using OpenAL. Mod is developed based on the framework discussed in the video "A First look at Ray Traced Audio" by Vercidium.
+# Unbound Sound Physics
 
-Modrinth: https://modrinth.com/mod/sound-physics-perfected
+**Лучший движок реалистичного звука для Minecraft.**
 
-Devlog: https://youtube.com/playlist?list=PLFZJv03VT4l4e0WHEBjRRmWVq-Hg6RR1w&si=V0Wf5vl2_bV1dfNJ
+**Unbound Sound Physics** — это глубокая системная модернизация акустической трассировки лучей для Minecraft (независимый форк Sound Physics Perfected под лицензией MIT) с высокопроизводительным нативным ядром на **Rust + JNI (SIMD)** и идентичным по математике **Pure-Java zero-allocation фоллбэком**.
 
-Inspired by: https://www.youtube.com/watch?v=u6EuAUjq92k
-minecraft is a voxel based game, how hard can it be to implement (famous last words)
+## Ключевые возможности
+- **Нативное Rust + JNI SIMD ядро (`spp-native`)**:
+  - Один батчевый zero-copy JNI-вызов за аудио-тик через `DirectByteBuffer` (без `GetPrimitiveArrayCritical` и без аллокаций на куче JVM).
+  - Runtime-диспетчеризация **AVX2 + FMA** (8-wide) / **SSE2 & ARM NEON** (4-wide) / Scalar.
+  - Встроены бинарники для всех 5 платформ (`windows-x86_64`, `linux-x86_64`, `linux-aarch64`, `macos-aarch64`, `macos-x86_64`) с SHA-256 кэшем распаковки.
+- **Идентичный Pure-Java 17/21 Zero-Allocation фоллбэк**:
+  - Бесшовное переключение при отсутствии нативной библиотеки; совпадение результатов с Rust с точностью `0.00e+00` (`≤ 1e-4`) и **0 байт** аллокаций в горячем цикле.
+- **Аналитический двухуровневый 3D DDA (Аманатидес–Ву)**:
+  - Пропуск пустых секций `16×16×16` и макро-ячеек `4×4×4` (`u64 macro_mask`).
+  - Аналитическое пересечение полублоков (`BottomSlab`/`TopSlab`), тонких дверей/панелей, частичных блоков и жидкостей.
+  - Раздельные кривые широкополосного и высокочастотного поглощения (реалистичный *bass carry* сквозь толстые стены).
+- **Гибридная реверберация и стабилизированная направленность**:
+  - QMC R2 по сфере Фибоначчи с временной амортизацией и адаптивным EMA.
+  - Пространственный кэш источников `2×2×2` + локальный зонд замкнутости источника `4×4×4` (звук из пещеры сохраняет пещерный хвост снаружи).
+  - Дифракционные порталы вокруг углов и дверных проёмов + slerp-сглаживание угловой скорости.
+- **Полная потокобезопасность**:
+  - Выделенный фоновый поток `spp-acoustic-worker` работает строго по изолированному тороидальному снапшоту `16×16×16` секций и никогда не обращается к `ClientLevel` / `BlockState`.
+- **Команды и диагностика**:
+  - Опциональный F3-оверлей (`[USP] Rust AVX2+FMA | ...`) и клиентские команды `/usp status`, `/usp backend <auto|native|java>`, `/usp overlay`, `/usp reload`.
 
-tl;dr cool ray traced audio weooooow.
+## Поддерживаемые версии Minecraft
+Minecraft `1.20.1`, `1.21.1`, `1.21.3`, `1.21.6`, `1.21.9` (Fabric, Forge, NeoForge). Требуется Java 17+ (без флагов preview/incubator).
 
-I'm not fully against AI, but I think generally I won't accept fully vibe-coded prs.
-https://github.com/Djihads80/Eglantine/blob/nx2/docs/policies/AI.md#ai-policy i think this AI policy is good, so im linking it here.
-
-Turkish translation by: vrdons
-Korean translation by: tankplanelaserkoala
+## Лицензия и благодарности
+Распространяется под лицензией **MIT** ([LICENSE](LICENSE)).
+Основано на [Sound Physics Perfected](https://github.com/FalseMSP/SoundPhysicsPerfected) (RedLife, Souldbminer, Tellinq) и идеях трассировки звука Vercidium. Переводы: `tr_tr` (vrdons), `ko_kr` (tankplanelaserkoala), `ru_ru` (nakoulaf4).
