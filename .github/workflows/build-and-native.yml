@@ -75,7 +75,7 @@ jobs:
 
   build-macos-natives:
     name: Native (macos-aarch64 + macos-x86_64)
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -85,7 +85,7 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
           components: clippy
 
-      - name: Run Rust tests & clippy (macos-aarch64)
+      - name: Run Rust tests & clippy (macos-x86_64)
         working-directory: native/spp-native
         run: |
           cargo test
