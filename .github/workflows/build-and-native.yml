@@ -74,34 +74,33 @@ jobs:
           path: staged-natives/${{ matrix.platform }}/${{ matrix.artifact }}
 
   build-macos-natives:
-    name: Native (macos-aarch64 + macos-x86_64)
-    runs-on: macos-15-intel
+    name: Native (macos-aarch64 + macos-x86_64 via zigbuild)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Rust toolchain (arm64 + x86_64)
+      - name: Install Rust toolchain (arm64 + x86_64 macOS targets)
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-          components: clippy
 
-      - name: Run Rust tests & clippy (macos-x86_64)
+      - name: Install ziglang and cargo-zigbuild
+        run: python3 -m pip install --upgrade ziglang cargo-zigbuild
+
+      - name: Cross-compile release dylibs (aarch64 & x86_64)
         working-directory: native/spp-native
         run: |
-          cargo test
-          cargo clippy --all-targets -- -D warnings
+          cargo zigbuild --release --target aarch64-apple-darwin
+          cargo zigbuild --release --target x86_64-apple-darwin
 
-      - name: Build release dylibs (aarch64 & x86_64)
-        working-directory: native/spp-native
-        run: |
-          cargo build --release --target aarch64-apple-darwin
-          cargo build --release --target x86_64-apple-darwin
-
-      - name: Stage macOS artifacts
+      - name: Stage and verify Mach-O macOS dylibs
         run: |
           mkdir -p staged-natives/macos-aarch64 staged-natives/macos-x86_64
           cp native/spp-native/target/aarch64-apple-darwin/release/libspp_native.dylib staged-natives/macos-aarch64/libspp_native.dylib
           cp native/spp-native/target/x86_64-apple-darwin/release/libspp_native.dylib staged-natives/macos-x86_64/libspp_native.dylib
+          file staged-natives/macos-aarch64/libspp_native.dylib staged-natives/macos-x86_64/libspp_native.dylib
+          file staged-natives/macos-aarch64/libspp_native.dylib | grep -q "arm64"
+          file staged-natives/macos-x86_64/libspp_native.dylib | grep -q "x86_64"
 
       - name: Upload macOS aarch64 binary
         uses: actions/upload-artifact@v4
