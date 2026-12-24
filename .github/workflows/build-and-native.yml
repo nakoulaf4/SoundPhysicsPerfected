@@ -32,16 +32,6 @@ jobs:
             target: aarch64-unknown-linux-gnu
             artifact: libspp_native.so
             cross: true
-          - platform: macos-aarch64
-            os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: libspp_native.dylib
-            cross: false
-          - platform: macos-x86_64
-            os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: libspp_native.dylib
-            cross: true
 
     runs-on: ${{ matrix.os }}
     steps:
@@ -83,9 +73,51 @@ jobs:
           name: native-${{ matrix.platform }}
           path: staged-natives/${{ matrix.platform }}/${{ matrix.artifact }}
 
+  build-macos-natives:
+    name: Native (macos-aarch64 + macos-x86_64)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (arm64 + x86_64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          components: clippy
+
+      - name: Run Rust tests & clippy (macos-aarch64)
+        working-directory: native/spp-native
+        run: |
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Build release dylibs (aarch64 & x86_64)
+        working-directory: native/spp-native
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+
+      - name: Stage macOS artifacts
+        run: |
+          mkdir -p staged-natives/macos-aarch64 staged-natives/macos-x86_64
+          cp native/spp-native/target/aarch64-apple-darwin/release/libspp_native.dylib staged-natives/macos-aarch64/libspp_native.dylib
+          cp native/spp-native/target/x86_64-apple-darwin/release/libspp_native.dylib staged-natives/macos-x86_64/libspp_native.dylib
+
+      - name: Upload macOS aarch64 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-aarch64
+          path: staged-natives/macos-aarch64/libspp_native.dylib
+
+      - name: Upload macOS x86_64 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-macos-x86_64
+          path: staged-natives/macos-x86_64/libspp_native.dylib
+
   build-mod:
     name: Build Mod JARs & Verify Parity
-    needs: build-natives
+    needs: [ build-natives, build-macos-natives ]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
