@@ -2,7 +2,7 @@
 //! (AVX2+FMA on x86_64, 4-wide SSE2/NEON fallback, scalar fallback).
 
 use crate::dda::{trace_first_hit, trace_permeation_ray, PermeationResult};
-use crate::protocol::{SIMD_RUST_4WIDE, SIMD_RUST_AVX2, SIMD_RUST_SCALAR};
+use crate::protocol::{SIMD_RUST_4WIDE, SIMD_RUST_SCALAR};
 use crate::voxel::MaterialLut;
 use crate::world::ToroidalGrid;
 use wide::{f32x4, f32x8};
@@ -13,7 +13,7 @@ pub fn detect_simd_tier() -> u32 {
     {
         if std::arch::is_x86_feature_detected!("avx2") && std::arch::is_x86_feature_detected!("fma")
         {
-            return SIMD_RUST_AVX2;
+            return crate::protocol::SIMD_RUST_AVX2;
         }
         return SIMD_RUST_4WIDE; // SSE2 is baseline on x86_64
     }
