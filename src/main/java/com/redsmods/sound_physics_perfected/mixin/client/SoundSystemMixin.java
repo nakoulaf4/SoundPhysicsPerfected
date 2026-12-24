@@ -7,6 +7,8 @@ import com.redsmods.sound_physics_perfected.RedSoundInstance;
 import com.redsmods.sound_physics_perfected.ReverbHelpers.EnhancedReverbData;
 import com.redsmods.sound_physics_perfected.ReverbHelpers.LegacyReverb;
 import com.redsmods.sound_physics_perfected.ReverbHelpers.ReverbConstants;
+import com.redsmods.sound_physics_perfected.acoustic.core.AcousticFrameSnapshot;
+import com.redsmods.sound_physics_perfected.acoustic.mc.AcousticPipeline;
 import com.redsmods.sound_physics_perfected.config.Config;
 import com.redsmods.sound_physics_perfected.config.DebugType;
 import com.redsmods.sound_physics_perfected.storageclasses.SoundData;
@@ -163,7 +165,7 @@ public abstract class SoundSystemMixin {
                 Channel source = accessor.getChannel();
                 int id = ((SourceAccessor) source).getSource();
                 sound.setSource(id);
-                fxHandler.applyMuffleToSource(id,1-sound.getPermeationIndex());
+                sound.updateMuffle();
             } catch (Exception e) {
                 if (Config.getInstance().debug != DebugType.OFF)
                     System.out.println("sourceID is invalid for a sound, non-issue" + e);
@@ -223,23 +225,34 @@ public abstract class SoundSystemMixin {
         AL10.alGetError();
 
         try {
-            // Get all generated OpenAL sources and apply reverb
-            // This requires keeping track of source IDs or iterating through all possible sources
+            LegacyReverb mode = Config.getInstance().legacyReverb;
+            if (mode == LegacyReverb.MODERN) {
+                AcousticFrameSnapshot snap = AcousticPipeline.getInstance().getLatestSnapshot();
+                if (snap == null || !snap.valid) {
+                    return;
+                }
+                // Update global EFX EAXReverb ONCE per tick instead of 256x20 OpenAL calls
+                fxHandler.applyGlobalReverbFromSnapshot(snap);
+                for (int sourceId = 1; sourceId <= 256; sourceId++) {
+                    if (AL10.alIsSource(sourceId) && !RaycastingHelper.isTrackedOpenAlSource(sourceId)) {
+                        int state = AL10.alGetSourcei(sourceId, AL10.AL_SOURCE_STATE);
+                        if (state == AL10.AL_PLAYING || state == AL10.AL_PAUSED) {
+                            fxHandler.attachGlobalReverbSendToSource(sourceId, snap);
+                        }
+                    }
+                }
+                return;
+            }
 
-            // Brute force approach - check source IDs 1-256 (typical range)
+            // Legacy reverb modes fallback
             for (int sourceId = 1; sourceId <= 256; sourceId++) {
                 if (AL10.alIsSource(sourceId)) {
-                    // Check if source is playing
                     int state = AL10.alGetSourcei(sourceId, AL10.AL_SOURCE_STATE);
                     if (state == AL10.AL_PLAYING || state == AL10.AL_PAUSED) {
-                        if (Config.getInstance().legacyReverb == LegacyReverb.VERSION140)
+                        if (mode == LegacyReverb.VERSION140)
                             fxHandler.applyLegacyReverbToSource(sourceId);
-                        else if (Config.getInstance().legacyReverb == LegacyReverb.VERSION100) {
+                        else
                             fxHandler.applyInitalLegacyReverbToSource(sourceId);
-                        } else
-                            fxHandler.applyReverbToSource(sourceId);
-
-//                        System.out.println("Source ID: " + sourceId);
                     }
                 }
             }
@@ -267,6 +280,7 @@ public abstract class SoundSystemMixin {
     private void onAudioEngineStart(CallbackInfo ci) {
         fxHandler.efxInitialized = false;
         fxHandler.initializeReverb();
+        AcousticPipeline.getInstance().ensureStarted();
     }
 
     private boolean isSoundBlacklisted(String soundName) {

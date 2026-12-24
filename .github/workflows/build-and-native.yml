@@ -1,0 +1,161 @@
+name: Build Mod & Cross-Compile Native Core
+
+on:
+  push:
+    branches: [ Master, main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-natives:
+    name: Native (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: spp_native.dll
+            cross: false
+          - platform: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: libspp_native.so
+            cross: false
+          - platform: linux-aarch64
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            artifact: libspp_native.so
+            cross: true
+          - platform: macos-aarch64
+            os: macos-14
+            target: aarch64-apple-darwin
+            artifact: libspp_native.dylib
+            cross: false
+          - platform: macos-x86_64
+            os: macos-14
+            target: x86_64-apple-darwin
+            artifact: libspp_native.dylib
+            cross: true
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: clippy
+
+      - name: Install Linux aarch64 cross-linker
+        if: matrix.platform == 'linux-aarch64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu
+          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+
+      - name: Run Rust tests & clippy (host)
+        if: matrix.cross == false
+        working-directory: native/spp-native
+        run: |
+          cargo test
+          cargo clippy --all-targets -- -D warnings
+
+      - name: Build release cdylib
+        working-directory: native/spp-native
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Stage native artifact
+        shell: bash
+        run: |
+          mkdir -p staged-natives/${{ matrix.platform }}
+          cp native/spp-native/target/${{ matrix.target }}/release/${{ matrix.artifact }} staged-natives/${{ matrix.platform }}/${{ matrix.artifact }}
+
+      - name: Upload native binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.platform }}
+          path: staged-natives/${{ matrix.platform }}/${{ matrix.artifact }}
+
+  build-mod:
+    name: Build Mod JARs & Verify Parity
+    needs: build-natives
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Download all 5 native libraries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-*
+          path: src/main/resources/natives
+          merge-multiple: false
+
+      - name: Normalize natives resource layout
+        run: |
+          for dir in src/main/resources/natives/native-*; do
+            plat="${dir##*native-}"
+            mkdir -p "src/main/resources/natives/$plat"
+            mv "$dir"/* "src/main/resources/natives/$plat/"
+            rmdir "$dir"
+          done
+          ls -laR src/main/resources/natives
+
+      - name: Run Java 17 core + Rust JNI parity, loader & stress suite
+        run: |
+          mkdir -p benchmarks/build-core benchmarks/build
+          javac --release 17 -d benchmarks/build-core \
+            src/main/java/com/redsmods/sound_physics_perfected/acoustic/core/*.java \
+            src/main/java/com/redsmods/sound_physics_perfected/acoustic/nativebridge/*.java
+          javac --release 21 -cp benchmarks/build-core -d benchmarks/build \
+            benchmarks/ParityAndZeroAllocTest.java \
+            benchmarks/StressAndMemoryTest.java \
+            benchmarks/LoaderAndFallbackTest.java
+          java -Dspp.native.path=src/main/resources/natives/linux-x86_64/libspp_native.so \
+            -cp benchmarks/build-core:benchmarks/build ParityAndZeroAllocTest
+          java -Dspp.native.path=src/main/resources/natives/linux-x86_64/libspp_native.so \
+            -cp benchmarks/build-core:benchmarks/build StressAndMemoryTest
+          java -cp benchmarks/build-core:benchmarks/build:src/main/resources LoaderAndFallbackTest with-resource
+          java -cp benchmarks/build-core:benchmarks/build LoaderAndFallbackTest no-resource
+
+      - name: Build all Stonecutter mod targets with bundled natives
+        run: |
+          chmod +x gradlew
+          ./gradlew build -PskipCargoBuild=true --no-daemon --max-workers=2
+          mkdir -p dist-jars
+          for jar in versions/*/build/libs/*.jar; do
+            case "$jar" in
+              *-dev.jar|*-sources.jar|*-dev-shadow.jar) continue ;;
+            esac
+            cp "$jar" dist-jars/
+          done
+          ls -lh dist-jars/
+
+      - name: Verify bundled natives inside every release JAR
+        run: |
+          count=0
+          for jar in dist-jars/*.jar; do
+            echo "Checking $jar"
+            jar tf "$jar" | grep -E "natives/(windows-x86_64/spp_native\.dll|linux-x86_64/libspp_native\.so|linux-aarch64/libspp_native\.so|macos-aarch64/libspp_native\.dylib|macos-x86_64/libspp_native\.dylib)" | wc -l | grep -qx 5
+            count=$((count + 1))
+          done
+          echo "Verified $count multi-OS release JARs"
+          test "$count" -eq 10
+
+      - name: Upload release JARs
+        uses: actions/upload-artifact@v4
+        with:
+          name: sound-physics-perfected-jars
+          path: dist-jars/*.jar

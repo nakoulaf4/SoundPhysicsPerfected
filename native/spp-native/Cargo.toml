@@ -1,0 +1,28 @@
+[package]
+name = "spp-native"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "High-performance zero-copy Rust acoustic raytracing and permeation core for Sound Physics Perfected"
+
+[lib]
+name = "spp_native"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wide = "0.7"
+jni = "0.21"
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+
+[[bench]]
+name = "acoustic_bench"
+harness = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"

@@ -37,12 +37,18 @@
         "modern": "Modern",
         "version140": "1.4.0",
         "version100": "1.0.0"
+      },
+      "AcousticBackendMode": {
+        "auto": "Auto (Rust + Java Fallback)",
+        "native_only": "Native Only (Rust + JNI)",
+        "java_only": "Java Only (Fallback)"
       }
     },
     "${id}:config": {
       "category": {
         "general": "General Settings",
         "general.group": {
+          "engine": "Acoustic Engine",
           "main": "Main",
           "permeation": "Permeation",
           "doppler": "Doppler"
@@ -74,6 +80,10 @@
           "main": "Main"
         }
       },
+      "acousticBackend": "Acoustic Engine Backend",
+      "acousticBackend.description": "AUTO uses the high-speed Rust + JNI SIMD core with seamless fallback to zero-allocation Pure Java.",
+      "showF3Overlay": "Show F3 Diagnostics",
+      "showF3Overlay.description": "Displays active backend, tick latency (us), loaded sections, cache hit rate, and active sources in F3.",
       "raysCast": "Rays Cast",
       "raysCast.description": "# of Rays to cast from players\\nPERFORMANCE IMPACT: HIGH",
       "raysBounced": "Ray Bounced #",

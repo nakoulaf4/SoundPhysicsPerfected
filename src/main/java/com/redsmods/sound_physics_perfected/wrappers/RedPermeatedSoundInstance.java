@@ -19,11 +19,23 @@ public class RedPermeatedSoundInstance extends RedTickableInstance {
     private int id;
     private boolean sourceSet = false;
     private float targetMuffle;
+    private float directGainHf;
+    private float targetDirectGainHf;
+    private float reverbSendGain;
+    private float targetReverbSendGain;
+    private float reverbSendGainHf;
+    private float targetReverbSendGainHf;
 
     public RedPermeatedSoundInstance(ResourceLocation soundID, Sound sound, SoundSource category, Vec3 position, float volume, float pitch, SoundInstance wrapped, float permeationIndex, float attenuationMultiplier) {
         super(soundID, sound, category,position, volume, pitch, wrapped, attenuationMultiplier);
-        this.permeationIndex = permeationIndex;
-        this.targetMuffle = permeationIndex;
+        this.permeationIndex = clamp(permeationIndex, 0.01f, 1.0f);
+        this.targetMuffle = this.permeationIndex;
+        this.directGainHf = this.permeationIndex;
+        this.targetDirectGainHf = this.permeationIndex;
+        this.reverbSendGain = 0.0f;
+        this.targetReverbSendGain = 0.0f;
+        this.reverbSendGainHf = 0.7f;
+        this.targetReverbSendGainHf = 0.7f;
         super.updatePos();
         super.updateVolume();
         updateMuffle();
@@ -31,17 +43,28 @@ public class RedPermeatedSoundInstance extends RedTickableInstance {
 
     public void setPermeationIndex(float permeationIndex) {
         if (super.isStopped()) return;
-        this.targetMuffle = permeationIndex;
+        this.targetMuffle = clamp(permeationIndex, 0.01f, 1.0f);
+    }
+
+    public void setAcousticFilterTargets(float directGain, float directGainHf, float reverbSendGain, float reverbSendGainHf) {
+        if (super.isStopped()) return;
+        this.targetMuffle = clamp(directGain, 0.01f, 1.0f);
+        this.targetDirectGainHf = clamp(directGainHf, 0.01f, 1.0f);
+        this.targetReverbSendGain = clamp(reverbSendGain, 0.0f, 1.0f);
+        this.targetReverbSendGainHf = clamp(reverbSendGainHf, 0.05f, 1.0f);
+    }
+
+    public int getOpenAlSourceId() {
+        return sourceSet ? id : -1;
     }
 
     @Override
     public void tick() {
         super.updateWrapped();
         tickCount++;
-        if (super.isStopped() || Config.getInstance().tickRate == 0) return; // DONE or ticking sounds is off
-        if (tickCount % Config.getInstance().tickRate == 0) { // only update once every .1 second
-            if (!RaycastingHelper.permeatedTickQueue.contains(this))
-                RaycastingHelper.permeatedTickQueue.add(this);
+        if (super.isStopped()) return;
+        if (Config.getInstance().tickRate > 0 && tickCount % Config.getInstance().tickRate == 0) {
+            RaycastingHelper.registerActivePermeatedSound(this);
         }
         super.updatePos();
         super.updateVolume();
@@ -50,31 +73,23 @@ public class RedPermeatedSoundInstance extends RedTickableInstance {
     }
 
     public void updateMuffle() {
+        float smooth = 0.35f;
+        permeationIndex += (targetMuffle - permeationIndex) * smooth;
+        directGainHf += (targetDirectGainHf - directGainHf) * smooth;
+        reverbSendGain += (targetReverbSendGain - reverbSendGain) * smooth;
+        reverbSendGainHf += (targetReverbSendGainHf - reverbSendGainHf) * smooth;
 
-        // Calculate the difference between current and target volume
-        float deltaVolume = targetMuffle - permeationIndex;
-        float maxVolumeChange = Math.max(Math.abs(deltaVolume / Config.getInstance().tickRate),0.3f); // yay magic number
+        if (Math.abs(targetMuffle - permeationIndex) <= 0.002f) permeationIndex = targetMuffle;
+        if (Math.abs(targetDirectGainHf - directGainHf) <= 0.002f) directGainHf = targetDirectGainHf;
+        if (Math.abs(targetReverbSendGain - reverbSendGain) <= 0.002f) reverbSendGain = targetReverbSendGain;
+        if (Math.abs(targetReverbSendGainHf - reverbSendGainHf) <= 0.002f) reverbSendGainHf = targetReverbSendGainHf;
 
-        // If we're already at the target or very close, set volume directly
-        if (Math.abs(deltaVolume) <= 0.001f || Math.abs(deltaVolume) > maxVolumeChange * Config.getInstance().tickRate) {
-            permeationIndex = targetMuffle;
-            if (sourceSet && AL10.alIsSource(id))
-                fxHandler.applyMuffleToSource(id,1-permeationIndex);
-            return;
+        if (sourceSet && AL10.alIsSource(id)) {
+            Config cfg = Config.getInstance();
+            boolean applyDirect = cfg != null && cfg.permeation;
+            boolean applyReverb = cfg != null && cfg.reverb && cfg.legacyReverb == com.redsmods.sound_physics_perfected.ReverbHelpers.LegacyReverb.MODERN;
+            fxHandler.applySourceDirectAndSend(id, permeationIndex, directGainHf, reverbSendGain, reverbSendGainHf, applyDirect, applyReverb);
         }
-
-        // Calculate how much we can change this tick
-        float volumeChange = Math.min(maxVolumeChange, Math.abs(deltaVolume));
-
-        // Apply the change in the correct direction
-        if (deltaVolume > 0) {
-            permeationIndex += volumeChange;
-        } else {
-            permeationIndex -= volumeChange;
-        }
-
-        if (sourceSet && AL10.alIsSource(id))
-            fxHandler.applyMuffleToSource(id,1-permeationIndex);
     }
 
     public void setSource(int id) {

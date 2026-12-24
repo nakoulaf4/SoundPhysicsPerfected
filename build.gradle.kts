@@ -281,7 +281,59 @@ tasks.named("remapJar") {
     dependsOn(tasks.jar)
 }
 
+val skipCargoBuild = (findProperty("skipCargoBuild")?.toString()?.toBoolean() == true)
+val nativeGeneratedRoot = rootProject.layout.buildDirectory.dir("generated-natives")
+
+val buildRustNativeTask = rootProject.tasks.findByName("buildRustNative")
+    ?: rootProject.tasks.register("buildRustNative") {
+        group = "build"
+        description = "Builds native/spp-native in release mode and stages the platform binary for JAR bundling."
+        val crateDir = rootProject.file("native/spp-native")
+        inputs.dir(File(crateDir, "src"))
+        inputs.file(File(crateDir, "Cargo.toml"))
+        outputs.dir(nativeGeneratedRoot)
+        onlyIf { !skipCargoBuild && crateDir.exists() }
+        doLast {
+            val osName = System.getProperty("os.name").lowercase()
+            val archName = System.getProperty("os.arch").lowercase()
+            val normOs = when {
+                osName.contains("win") -> "windows"
+                osName.contains("mac") || osName.contains("darwin") -> "macos"
+                else -> "linux"
+            }
+            val normArch = when (archName) {
+                "amd64", "x86_64", "x64" -> "x86_64"
+                "aarch64", "arm64" -> "aarch64"
+                else -> archName
+            }
+            val plat = "$normOs-$normArch"
+            val libFile = when (normOs) {
+                "windows" -> "spp_native.dll"
+                "macos" -> "libspp_native.dylib"
+                else -> "libspp_native.so"
+            }
+            val proc = ProcessBuilder("cargo", "build", "--release")
+                .directory(crateDir)
+                .inheritIO()
+                .start()
+            val exit = proc.waitFor()
+            if (exit != 0) {
+                throw GradleException("cargo build --release failed with exit code $exit")
+            }
+            val built = File(crateDir, "target/release/$libFile")
+            if (!built.isFile) {
+                throw GradleException("Expected native binary not found: ${built.absolutePath}")
+            }
+            val destDir = nativeGeneratedRoot.get().asFile.resolve("natives/$plat")
+            destDir.mkdirs()
+            built.copyTo(File(destDir, libFile), overwrite = true)
+        }
+    }
+
 tasks.processResources {
+    dependsOn(buildRustNativeTask)
+    from(nativeGeneratedRoot)
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     val props = buildMap {
         put("id", mod.id)
         put("name", mod.name)

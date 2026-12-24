@@ -2,6 +2,7 @@ package com.redsmods.sound_physics_perfected;
 
 import com.redsmods.sound_physics_perfected.ReverbHelpers.EnhancedReverbData;
 import com.redsmods.sound_physics_perfected.ReverbHelpers.ReverbConstants;
+import com.redsmods.sound_physics_perfected.acoustic.core.AcousticFrameSnapshot;
 import com.redsmods.sound_physics_perfected.config.Config;
 import com.redsmods.sound_physics_perfected.config.DebugType;
 import com.redsmods.sound_physics_perfected.wrappers.RedPermeatedSoundInstance;
@@ -26,6 +27,77 @@ public class OpenALEffectsHandler {
     private int directBlockFilter;
 
     public int getDirectBlockFilter() { return directBlockFilter; }
+
+    /**
+     * Updates global OpenAL Soft EFX EAXReverb parameters ONCE per tick from the latest lock-free snapshot.
+     */
+    public void applyGlobalReverbFromSnapshot(AcousticFrameSnapshot snap) {
+        if (!efxInitialized || snap == null || !snap.valid) {
+            return;
+        }
+        try {
+            if (!EXTEfx.alIsAuxiliaryEffectSlot(auxFXSlot)) {
+                cleanupEFXResources();
+                initializeReverb();
+                return;
+            }
+            alEffectf(reverbEffect, AL_EAXREVERB_DENSITY, clamp(snap.density, 0.1f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_DIFFUSION, clamp(snap.diffusion, 0.1f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_GAIN, clamp(snap.gain, 0.0f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_GAINHF, clamp(snap.gainHf, 0.05f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_GAINLF, clamp(snap.gainLf, 0.1f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_TIME, clamp(snap.decayTime, 0.1f, 20.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_HFRATIO, clamp(snap.decayHfRatio, 0.1f, 2.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_LFRATIO, clamp(snap.decayLfRatio, 0.1f, 2.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_GAIN, clamp(snap.reflectionsGain, 0.0f, 3.16f));
+            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_DELAY, clamp(snap.reflectionsDelay, 0.0f, 0.3f));
+            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_GAIN, clamp(snap.lateReverbGain, 0.0f, 10.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_DELAY, clamp(snap.lateReverbDelay, 0.0f, 0.1f));
+            alEffectf(reverbEffect, AL_EAXREVERB_AIR_ABSORPTION_GAINHF, clamp(snap.airAbsorptionGainHf, 0.892f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR, clamp(snap.roomRolloffFactor, 0.0f, 10.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_ECHO_TIME, clamp(snap.echoTime, 0.075f, 0.25f));
+            alEffectf(reverbEffect, AL_EAXREVERB_ECHO_DEPTH, clamp(snap.echoDepth, 0.0f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_MODULATION_TIME, clamp(snap.modulationTime, 0.04f, 4.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_MODULATION_DEPTH, clamp(snap.modulationDepth, 0.0f, 1.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_HFREFERENCE, clamp(snap.hfReference, 1000.0f, 20000.0f));
+            alEffectf(reverbEffect, AL_EAXREVERB_LFREFERENCE, clamp(snap.lfReference, 20.0f, 1000.0f));
+            EXTEfx.alAuxiliaryEffectSloti(auxFXSlot, EXTEfx.AL_EFFECTSLOT_EFFECT, reverbEffect);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * Attaches per-source broadband + HF direct lowpass filter (bass carry) and hybrid reverb aux send.
+     */
+    public void applySourceDirectAndSend(int sourceId, float directGain, float directGainHf,
+                                         float reverbSendGain, float reverbSendGainHf,
+                                         boolean applyDirect, boolean applyReverb) {
+        if (!efxInitialized || sourceId <= 0) return;
+        try {
+            if (!EXTEfx.alIsAuxiliaryEffectSlot(auxFXSlot)) {
+                cleanupEFXResources();
+                initializeReverb();
+                return;
+            }
+            if (applyDirect && muffleFilter != 0) {
+                EXTEfx.alFilterf(muffleFilter, EXTEfx.AL_LOWPASS_GAIN, clamp(directGain, 0.01f, 1.0f));
+                EXTEfx.alFilterf(muffleFilter, EXTEfx.AL_LOWPASS_GAINHF, clamp(directGainHf, 0.01f, 1.0f));
+                AL11.alSourcei(sourceId, EXTEfx.AL_DIRECT_FILTER, muffleFilter);
+            }
+            if (applyReverb && sendFilter != 0) {
+                EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAIN, clamp(reverbSendGain, 0.0f, 1.0f));
+                EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAINHF, clamp(reverbSendGainHf, 0.05f, 1.0f));
+                AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlot, 0, sendFilter);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void attachGlobalReverbSendToSource(int sourceId, AcousticFrameSnapshot snap) {
+        if (!efxInitialized || snap == null || !snap.valid || sourceId <= 0) return;
+        float hfRed = Config.getInstance() != null ? Config.getInstance().sendFilterHfReduction : 0.7f;
+        applySourceDirectAndSend(sourceId, 1.0f, 1.0f, snap.gain, snap.gainHf * hfRed, false, true);
+    }
 
     /**
      * Apply reverb settings to a specific OpenAL source

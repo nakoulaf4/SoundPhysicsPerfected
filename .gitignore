@@ -39,3 +39,11 @@ hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
+
+# rust native & benchmarks
+native/spp-native/target/
+benchmarks/build/
+benchmarks/build-core/
+benchmarks/res-stage/
+benchmarks/*.log
+src/main/resources/natives/

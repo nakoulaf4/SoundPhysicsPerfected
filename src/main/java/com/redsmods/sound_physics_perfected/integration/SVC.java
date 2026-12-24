@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import com.redsmods.sound_physics_perfected.DopplerHelper;
 import com.redsmods.sound_physics_perfected.OpenALEffectsHandler;
+import com.redsmods.sound_physics_perfected.acoustic.core.AcousticFrameSnapshot;
+import com.redsmods.sound_physics_perfected.acoustic.mc.AcousticPipeline;
 import com.redsmods.sound_physics_perfected.config.Config;
 import de.maxhenkel.voicechat.api.*;
 import de.maxhenkel.voicechat.api.audiochannel.ClientLocationalAudioChannel;
@@ -17,8 +19,6 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.openal.EXTEfx;
-
-import static com.redsmods.sound_physics_perfected.RaycastingHelper.countBlocksBetween;
 
 @ForgeVoicechatPlugin
 public class SVC implements VoicechatPlugin {
@@ -137,13 +137,46 @@ public class SVC implements VoicechatPlugin {
             return;
         }
 
-        Vec3 listenerPos = mc.player.getEyePosition();
+        long extId = 0x4000_0000_0000_0000L | (channelData.getChannelId().getLeastSignificantBits() & 0x3FFF_FFFF_FFFF_FFFFL);
+        AcousticPipeline pipeline = AcousticPipeline.getInstance();
+        pipeline.upsertExternalSource(extId, (float) sourcePos.x, (float) sourcePos.y, (float) sourcePos.z, 64.0f);
 
-        // Calculate occlusion
-        float occlusion = (float) Math.pow(Config.getInstance().permeationAbsorption,countBlocksBetween(mc.level, listenerPos, sourcePos,mc.player));
+        AcousticFrameSnapshot snap = pipeline.getLatestSnapshot();
+        float directGain = 1.0f;
+        float directGainHf = 1.0f;
+        float reverbSendGain = 0.0f;
+        float reverbSendGainHf = 0.7f;
+        if (snap != null && snap.valid) {
+            fxHandler.applyGlobalReverbFromSnapshot(snap);
+            int idx = snap.findSourceIndex(extId);
+            if (idx >= 0) {
+                directGain = snap.directGain[idx];
+                directGainHf = snap.directGainHf[idx];
+                reverbSendGain = snap.reverbSendGain[idx];
+                reverbSendGainHf = snap.reverbSendGainHf[idx];
+            } else {
+                reverbSendGain = snap.gain;
+                reverbSendGainHf = snap.gainHf * Config.getInstance().sendFilterHfReduction;
+            }
+        }
 
-        // Apply your OpenAL effects using the source ID
-        applyOpenALEffects(openALSource, 1-occlusion);
+        try {
+            fxHandler.applySourceDirectAndSend(
+                    openALSource,
+                    directGain,
+                    directGainHf,
+                    reverbSendGain,
+                    reverbSendGainHf,
+                    Config.getInstance().voicechatMuffle,
+                    Config.getInstance().voicechatReverb
+            );
+            if (Config.getInstance().voicechatMuffleVolume) {
+                float volumeMultiplier = Math.max(0.0f, Math.min(1.0f, directGain));
+                org.lwjgl.openal.AL10.alSourcef(openALSource, org.lwjgl.openal.AL10.AL_GAIN, volumeMultiplier);
+            }
+        } catch (Exception e) {
+            System.err.println("Failed to apply OpenAL effects: " + e.getMessage());
+        }
     }
 
     private void applyOpenALEffects(int openALSource, float occlusion) {

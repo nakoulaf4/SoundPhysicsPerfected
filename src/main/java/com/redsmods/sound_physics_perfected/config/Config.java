@@ -37,6 +37,16 @@ public class Config {
         return CONFIG.instance();
     }
 
+    @AutoGen(category = "general", group = "engine")
+    @EnumCycler
+    @CustomDescription("yacl3.config.sound_physics_perfected:config.acousticBackend.description")
+    @SerialEntry public AcousticBackendMode acousticBackend = AcousticBackendMode.AUTO;
+
+    @AutoGen(category = "general", group = "engine")
+    @Boolean(formatter = Boolean.Formatter.ON_OFF, colored = true)
+    @CustomDescription("yacl3.config.sound_physics_perfected:config.showF3Overlay.description")
+    @SerialEntry public boolean showF3Overlay = true;
+
     // Original settings
     @AutoGen(category = "general", group = "main")
     @IntField(min = 0, max = 2000)

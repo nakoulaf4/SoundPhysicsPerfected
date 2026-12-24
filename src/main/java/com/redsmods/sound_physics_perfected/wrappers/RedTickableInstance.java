@@ -16,9 +16,12 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 @Getter
 public class RedTickableInstance implements TickableSoundInstance {
+    private static final AtomicLong NEXT_ACOUSTIC_ID = new AtomicLong(1L);
+    private final long acousticSourceId = NEXT_ACOUSTIC_ID.getAndIncrement();
     private final ResourceLocation location;
     private final Sound sound;
     private final SoundSource source;
@@ -31,11 +34,16 @@ public class RedTickableInstance implements TickableSoundInstance {
     @Setter private float volume;
     private float pitch;
     private int tickCount;
-    @Setter private Vec3 targetPosition;
+    private double targetX;
+    private double targetY;
+    private double targetZ;
     @Setter private float targetVolume;
     private final boolean isBlacklisted;
     @Getter private float originalVolume;
     @Getter private Vec3 originalPosition;
+    private double origX;
+    private double origY;
+    private double origZ;
     // Smoothed velocity of the wrapped emitter in blocks per second.
     private Vec3 emitterVelocity = Vec3.ZERO;
     private boolean emitterSampled = false;
@@ -52,11 +60,16 @@ public class RedTickableInstance implements TickableSoundInstance {
         this.pitch = pitch;
         this.wrapped = wrapped;
         tickCount = 1;
-        targetPosition = position;
+        targetX = position.x;
+        targetY = position.y;
+        targetZ = position.z;
         targetVolume = volume;
         isBlacklisted = isSoundTickBlacklisted(sound.toString());
         originalVolume = wrapped.getVolume();
-        originalPosition = new Vec3(wrapped.getX(),wrapped.getY(),wrapped.getZ());
+        origX = wrapped.getX();
+        origY = wrapped.getY();
+        origZ = wrapped.getZ();
+        originalPosition = new Vec3(origX, origY, origZ);
         this.attenuationMultiplier = attenuationMultiplier;
         if (!(wrapped instanceof TickableSoundInstance)) {
             emitterVelocity = DopplerHelper.emitterSample(location, source, originalPosition);
@@ -98,18 +111,28 @@ public class RedTickableInstance implements TickableSoundInstance {
                 volume = 0; // force muting sounds
                 targetVolume = 0;
             }
-            Vec3 delta = new Vec3(
-                    wrapped.getX() - originalPosition.x,
-                    wrapped.getY() - originalPosition.y,
-                    wrapped.getZ() - originalPosition.z
-            );
-            originalPosition = new Vec3(wrapped.getX(), wrapped.getY(), wrapped.getZ());
-            x += delta.x;
-            y += delta.y;
-            z += delta.z;
-            targetPosition = new Vec3(x,y,z);
+            double wx = wrapped.getX();
+            double wy = wrapped.getY();
+            double wz = wrapped.getZ();
+            double dx = wx - origX;
+            double dy = wy - origY;
+            double dz = wz - origZ;
+            if (dx != 0.0 || dy != 0.0 || dz != 0.0) {
+                origX = wx;
+                origY = wy;
+                origZ = wz;
+                originalPosition = new Vec3(wx, wy, wz);
+                x += dx;
+                y += dy;
+                z += dz;
+                targetX = x;
+                targetY = y;
+                targetZ = z;
+            }
 
-            Vec3 instantVelocity = delta.scale(20.0);
+            Vec3 instantVelocity = (dx == 0.0 && dy == 0.0 && dz == 0.0)
+                    ? Vec3.ZERO
+                    : new Vec3(dx * 20.0, dy * 20.0, dz * 20.0);
             double speed = instantVelocity.length();
             if (!Double.isFinite(speed) || speed > DopplerHelper.MAXSPEED) {
                 instantVelocity = Vec3.ZERO;
@@ -135,21 +158,40 @@ public class RedTickableInstance implements TickableSoundInstance {
         this.stopped = true;
     }
 
+    public void setTargetPosition(Vec3 pos) {
+        if (pos != null) {
+            this.targetX = pos.x;
+            this.targetY = pos.y;
+            this.targetZ = pos.z;
+        }
+    }
+
+    public void setTargetPosition(double tx, double ty, double tz) {
+        this.targetX = tx;
+        this.targetY = ty;
+        this.targetZ = tz;
+    }
+
+    public double getOriginalX() { return origX; }
+    public double getOriginalY() { return origY; }
+    public double getOriginalZ() { return origZ; }
+
     public void updatePos() {
         // Calculate the direction vector to the target
-        double deltaX = targetPosition.x() - x;
-        double deltaY = targetPosition.y() - y;
-        double deltaZ = targetPosition.z() - z;
+        double deltaX = targetX - x;
+        double deltaY = targetY - y;
+        double deltaZ = targetZ - z;
 
         // Calculate the distance to the target
         double distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY + deltaZ * deltaZ);
         double maxSpeed = 17.15; // m per tick, speed of sound
 
         // If we're already at the target or very close, set position directly
-        if (distance <= 0.001 || distance > maxSpeed * Config.getInstance().tickRate) {
-            x = targetPosition.x();
-            y = targetPosition.y();
-            z = targetPosition.z();
+        int tickRate = Math.max(1, Config.getInstance().tickRate);
+        if (distance <= 0.001 || distance > maxSpeed * tickRate) {
+            x = targetX;
+            y = targetY;
+            z = targetZ;
             return;
         }
 
