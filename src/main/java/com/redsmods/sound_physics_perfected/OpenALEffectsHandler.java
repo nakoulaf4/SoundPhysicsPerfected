@@ -1,608 +1,300 @@
 package com.redsmods.sound_physics_perfected;
 
-import com.redsmods.sound_physics_perfected.ReverbHelpers.EnhancedReverbData;
-import com.redsmods.sound_physics_perfected.ReverbHelpers.ReverbConstants;
 import com.redsmods.sound_physics_perfected.acoustic.core.AcousticFrameSnapshot;
 import com.redsmods.sound_physics_perfected.config.Config;
-import com.redsmods.sound_physics_perfected.config.DebugType;
-import com.redsmods.sound_physics_perfected.wrappers.RedPermeatedSoundInstance;
-import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
+import org.lwjgl.openal.AL10;
 import org.lwjgl.openal.AL11;
 import org.lwjgl.openal.ALC10;
 import org.lwjgl.openal.EXTEfx;
 
-import java.util.logging.Logger;
+import java.util.regex.Pattern;
 
-import static com.redsmods.sound_physics_perfected.RaycastingHelper.*;
-import static org.joml.Math.lerp;
 import static org.lwjgl.openal.EXTEfx.*;
 
+/**
+ * 4-Bus OpenAL Soft EFX EAXReverb + Per-Source Lowpass Occlusion & Air Absorption Handler.
+ *
+ * Drives 4 calibrated multi-decay reverb buses simultaneously:
+ *   Bus 0: 0.15s tight early reflections (corridors, small rooms)
+ *   Bus 1: 0.55s medium wooden rooms / tunnels
+ *   Bus 2: 1.68s stone halls / medium caves
+ *   Bus 3: 4.142s deep caverns / ravines / cathedrals
+ *
+ * Includes the critical OpenAL Soft 1.22.0-1.23.1 AL_REFERENCE_DISTANCE workaround so
+ * Minecraft 1.21.1 actually renders EFX reverb on every positioned sound source.
+ */
 public class OpenALEffectsHandler {
-    private int auxFXSlot = 0;
-    private int reverbEffect = 0;
-    private int muffleFilter = 0;
-    private int sendFilter = 0;
-    public boolean efxInitialized = false;
-    private int directBlockFilter;
+    private static final Pattern REFERENCE_DISTANCE_BUG_VERSION = Pattern.compile("1\\.22\\.\\d+|1\\.23\\.[01]");
+    private static volatile Boolean referenceDistanceBug = null;
 
-    public int getDirectBlockFilter() { return directBlockFilter; }
+    private final int[] auxFXSlots = new int[4];
+    private final int[] reverbEffects = new int[4];
+    private final int[] sendFilters = new int[4];
+    private int directFilter = 0;
+    private int directBlockFilter = 0;
+    private int maxAuxSends = 0;
+    public volatile boolean efxInitialized = false;
+
+    public int getDirectBlockFilter() {
+        return directBlockFilter;
+    }
+
+    public int getMaxAuxSends() {
+        return maxAuxSends;
+    }
 
     /**
-     * Updates global OpenAL Soft EFX EAXReverb parameters ONCE per tick from the latest lock-free snapshot.
+     * OpenAL Soft 1.22.0 to 1.23.1 (shipped with Minecraft 1.21.1) produces ZERO reverb
+     * on sources with AL_REFERENCE_DISTANCE == 0 (https://github.com/kcat/openal-soft/issues/943).
      */
-    public void applyGlobalReverbFromSnapshot(AcousticFrameSnapshot snap) {
-        if (!efxInitialized || snap == null || !snap.valid) {
+    public static void applyReferenceDistanceWorkaround(int sourceId, float maxDistance) {
+        if (sourceId <= 0 || !hasReferenceDistanceBug()) {
             return;
         }
         try {
-            if (!EXTEfx.alIsAuxiliaryEffectSlot(auxFXSlot)) {
-                cleanupEFXResources();
-                initializeReverb();
-                return;
-            }
-            alEffectf(reverbEffect, AL_EAXREVERB_DENSITY, clamp(snap.density, 0.1f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_DIFFUSION, clamp(snap.diffusion, 0.1f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_GAIN, clamp(snap.gain, 0.0f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_GAINHF, clamp(snap.gainHf, 0.05f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_GAINLF, clamp(snap.gainLf, 0.1f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_TIME, clamp(snap.decayTime, 0.1f, 20.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_HFRATIO, clamp(snap.decayHfRatio, 0.1f, 2.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_LFRATIO, clamp(snap.decayLfRatio, 0.1f, 2.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_GAIN, clamp(snap.reflectionsGain, 0.0f, 3.16f));
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_DELAY, clamp(snap.reflectionsDelay, 0.0f, 0.3f));
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_GAIN, clamp(snap.lateReverbGain, 0.0f, 10.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_DELAY, clamp(snap.lateReverbDelay, 0.0f, 0.1f));
-            alEffectf(reverbEffect, AL_EAXREVERB_AIR_ABSORPTION_GAINHF, clamp(snap.airAbsorptionGainHf, 0.892f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR, clamp(snap.roomRolloffFactor, 0.0f, 10.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_ECHO_TIME, clamp(snap.echoTime, 0.075f, 0.25f));
-            alEffectf(reverbEffect, AL_EAXREVERB_ECHO_DEPTH, clamp(snap.echoDepth, 0.0f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_MODULATION_TIME, clamp(snap.modulationTime, 0.04f, 4.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_MODULATION_DEPTH, clamp(snap.modulationDepth, 0.0f, 1.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_HFREFERENCE, clamp(snap.hfReference, 1000.0f, 20000.0f));
-            alEffectf(reverbEffect, AL_EAXREVERB_LFREFERENCE, clamp(snap.lfReference, 20.0f, 1000.0f));
-            EXTEfx.alAuxiliaryEffectSloti(auxFXSlot, EXTEfx.AL_EFFECTSLOT_EFFECT, reverbEffect);
-        } catch (Exception ignored) {
+            AL10.alSourcef(sourceId, AL10.AL_REFERENCE_DISTANCE, Math.max(0.5f, maxDistance * 0.5f));
+        } catch (Throwable ignored) {
         }
     }
 
-    /**
-     * Attaches per-source broadband + HF direct lowpass filter (bass carry) and hybrid reverb aux send.
-     */
-    public void applySourceDirectAndSend(int sourceId, float directGain, float directGainHf,
-                                         float reverbSendGain, float reverbSendGainHf,
-                                         boolean applyDirect, boolean applyReverb) {
-        if (!efxInitialized || sourceId <= 0) return;
-        try {
-            if (!EXTEfx.alIsAuxiliaryEffectSlot(auxFXSlot)) {
-                cleanupEFXResources();
-                initializeReverb();
-                return;
+    public static boolean hasReferenceDistanceBug() {
+        Boolean cached = referenceDistanceBug;
+        if (cached == null) {
+            try {
+                String version = AL10.alGetString(AL10.AL_VERSION);
+                cached = version != null && REFERENCE_DISTANCE_BUG_VERSION.matcher(version).find();
+            } catch (Throwable ignored) {
+                cached = Boolean.FALSE;
             }
-            if (applyDirect && muffleFilter != 0) {
-                EXTEfx.alFilterf(muffleFilter, EXTEfx.AL_LOWPASS_GAIN, clamp(directGain, 0.01f, 1.0f));
-                EXTEfx.alFilterf(muffleFilter, EXTEfx.AL_LOWPASS_GAINHF, clamp(directGainHf, 0.01f, 1.0f));
-                AL11.alSourcei(sourceId, EXTEfx.AL_DIRECT_FILTER, muffleFilter);
-            }
-            if (applyReverb && sendFilter != 0) {
-                EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAIN, clamp(reverbSendGain, 0.0f, 1.0f));
-                EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAINHF, clamp(reverbSendGainHf, 0.05f, 1.0f));
-                AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlot, 0, sendFilter);
-            }
-        } catch (Exception ignored) {
+            referenceDistanceBug = cached;
         }
+        return cached;
     }
 
-    public void attachGlobalReverbSendToSource(int sourceId, AcousticFrameSnapshot snap) {
-        if (!efxInitialized || snap == null || !snap.valid || sourceId <= 0) return;
-        float hfRed = Config.getInstance() != null ? Config.getInstance().sendFilterHfReduction : 0.7f;
-        applySourceDirectAndSend(sourceId, 1.0f, 1.0f, snap.gain, snap.gainHf * hfRed, false, true);
-    }
-
-    /**
-     * Apply reverb settings to a specific OpenAL source
-     */
-    public void applyReverbToSource(int sourceId) {
-        try {
-            // Get enhanced reverb data
-            EnhancedReverbData reverbData = RaycastingHelper.getEnhancedReverbData();
-
-            if (Config.getInstance().reverbTuning == DebugType.CHAT) {
-                Minecraft client = Minecraft.getInstance();
-                if (client.player != null) client.player.displayClientMessage(Component.literal(reverbData.toString()), false);
-            } else if (Config.getInstance().reverbTuning == DebugType.ACTION_BAR) {
-                Minecraft client = Minecraft.getInstance();
-                if (client.player != null) client.player.displayClientMessage(Component.literal(reverbData.toString()), true);
-            }
-
-            if (RaycastingHelper.getDistanceFromWallEchoDenom() == 0 ||
-                    RaycastingHelper.getReverbDenom() == 0 ||
-                    RaycastingHelper.getOutdoorLeakDenom() == 0) {
-                return;
-            }
-
-            if (!EXTEfx.alIsAuxiliaryEffectSlot(auxFXSlot)) {
-                System.err.println("auxFXSlot " + auxFXSlot + " is not valid in the current context");
-                cleanupEFXResources();
-                initializeReverb();
-                return;
-            }
-
-            float wallDistance = (float) (RaycastingHelper.getDistanceFromWallEcho() / RaycastingHelper.getDistanceFromWallEchoDenom());
-            float reverbStrength = (float) RaycastingHelper.getReverbStrength() / RaycastingHelper.getReverbDenom();
-            float weightedReverbStrength = (float) RaycastingHelper.getWeightedReverbStrength() / RaycastingHelper.getReverbDenom();
-            float outdoorLeakPercent = (float) RaycastingHelper.getOutdoorLeak() / RaycastingHelper.getOutdoorLeakDenom();
-            float earlyReflectionRatio = (float) RaycastingHelper.getEarlyReflectionRatio();
-
-            float rt60 = (float) reverbData.rt60;
-            float roomSize = (float) reverbData.roomSize;
-            float absorption = (float) reverbData.absorption;
-            float earlyReflectionDelay = (float) reverbData.earlyReflectionDelay;
-            float lateReflectionStrength = (float) reverbData.lateReflectionStrength;
-            boolean isIndoors = reverbData.isIndoors;
-
-            wallDistance = clamp(wallDistance, ReverbConstants.MIN_WALL_DISTANCE, ReverbConstants.MAX_WALL_DISTANCE);
-            reverbStrength = clamp(reverbStrength, 0.0f, 1.0f);
-            weightedReverbStrength = clamp(weightedReverbStrength, 0.0f, 1.0f);
-            outdoorLeakPercent = clamp(outdoorLeakPercent, 0.0f, 1.0f);
-            earlyReflectionRatio = clamp(earlyReflectionRatio, 0.0f, 1.0f);
-//            rt60 = clamp(rt60, ReverbConstants.MIN_RT60, ReverbConstants.MAX_RT60);
-            roomSize = clamp(roomSize, ReverbConstants.MIN_ROOM_SIZE, ReverbConstants.MAX_ROOM_SIZE);
-            absorption = clamp(absorption, ReverbConstants.MIN_ABSORPTION, ReverbConstants.MAX_ABSORPTION);
-            earlyReflectionDelay = clamp(earlyReflectionDelay, ReverbConstants.MIN_EARLY_REFLECTION_DELAY, ReverbConstants.MAX_EARLY_REFLECTION_DELAY);
-            lateReflectionStrength = clamp(lateReflectionStrength, 0.0f, 1.0f);
-
-            float enclosureFactor = isIndoors ? (1.0f - outdoorLeakPercent) * Config.getInstance().indoorBias :
-                    Math.max(0.0f, (reverbStrength - outdoorLeakPercent)) * Config.getInstance().outdoorBias;
-            enclosureFactor = clamp(enclosureFactor, 0.0f, 1.0f);
-
-            float opennessFactor = 1.0f - enclosureFactor;
-
-            float estimatedVolume = roomSize * roomSize * roomSize * Config.getInstance().roomVolumeMultiplier;
-            float estimatedSurfaceArea = Config.getInstance().surfaceAreaMultiplier * roomSize * roomSize;
-            float surfaceToVolumeRatio = estimatedSurfaceArea / Math.max(estimatedVolume, 1.0f);
-            surfaceToVolumeRatio = clamp(surfaceToVolumeRatio, ReverbConstants.MIN_SURFACE_TO_VOLUME_RATIO, ReverbConstants.MAX_SURFACE_TO_VOLUME_RATIO);
-
-// Material-based absorption (WIP)
-            float dynamicAbsorption = absorption;
-            float totalAbsorption = estimatedSurfaceArea * dynamicAbsorption;
-
-            float calculatedRT60 = rt60;
-            if (calculatedRT60 < ReverbConstants.MIN_RT60 || calculatedRT60 > ReverbConstants.MAX_RT60) {
-                calculatedRT60 = Config.getInstance().rt60SabineConstant * estimatedVolume / Math.max(totalAbsorption, Config.getInstance().minTotalAbsorption);
-                calculatedRT60 = clamp(calculatedRT60, ReverbConstants.MIN_CALCULATED_RT60, ReverbConstants.MAX_CALCULATED_RT60);
-            }
-
-            float effectiveDecayTime = calculatedRT60 * enclosureFactor;
-            effectiveDecayTime = clamp(effectiveDecayTime, ReverbConstants.MIN_EFFECTIVE_DECAY_TIME, ReverbConstants.MAX_EFFECTIVE_DECAY_TIME);
-
-            float distanceAttenuation = 1.0f / (1.0f + wallDistance * Config.getInstance().distanceAttenuationLinear +
-                    wallDistance * wallDistance * Config.getInstance().distanceAttenuationQuadratic);
-
-            float airAbsorptionFactor = 1.0f - (wallDistance * Config.getInstance().airAbsorptionRate);
-            airAbsorptionFactor = clamp(airAbsorptionFactor, Config.getInstance().minAirAbsorption, 1.0f);
-
-            float decayHfRatio = (1.0f - dynamicAbsorption) * airAbsorptionFactor * enclosureFactor;
-            decayHfRatio = clamp(decayHfRatio, ReverbConstants.MIN_DECAY_HF_RATIO, ReverbConstants.MAX_DECAY_HF_RATIO);
-
-            float reflectionsDelay = earlyReflectionDelay;
-            float reflectionsGain = earlyReflectionRatio * reverbStrength * enclosureFactor * distanceAttenuation * Config.getInstance().globalReverbIntensity;
-            reflectionsGain = clamp(reflectionsGain, ReverbConstants.MIN_REFLECTIONS_GAIN, ReverbConstants.MAX_REFLECTIONS_GAIN);
-
-            float lateReverbDelay = earlyReflectionDelay * Config.getInstance().lateReverbDelayMultiplier + (roomSize / Config.getInstance().soundSpeed);
-            lateReverbDelay = clamp(lateReverbDelay, ReverbConstants.MIN_LATE_REVERB_DELAY, ReverbConstants.MAX_LATE_REVERB_DELAY);
-
-            float lateReverbGain = lateReflectionStrength * enclosureFactor * distanceAttenuation * Config.getInstance().globalReverbIntensity;
-            lateReverbGain = clamp(lateReverbGain, ReverbConstants.MIN_LATE_REVERB_GAIN, ReverbConstants.MAX_LATE_REVERB_GAIN);
-
-            float roomComplexity = Math.min(1.0f, surfaceToVolumeRatio / Config.getInstance().roomComplexityDivisor);
-
-// NEW: Room size scaling factors
-            float roomSizeScaling = 1.0f;
-            float smallRoomReduction = 1.0f;
-            float volumeBasedReduction = 1.0f;
-
-            if (roomSize < 0.5f) {
-                // Tiny rooms (closets, small bathrooms): dramatic reduction
-                roomSizeScaling = 0.05f;
-                smallRoomReduction = 0.1f;
-                volumeBasedReduction = 0.1f;
-            } else if (roomSize < 2.0f) {
-                // Very small rooms: significant reduction
-                roomSizeScaling = 0.15f;
-                smallRoomReduction = 0.25f;
-                volumeBasedReduction = 0.3f;
-            } else if (roomSize < 5.0f) {
-                // Small rooms: moderate reduction
-                roomSizeScaling = 0.4f;
-                smallRoomReduction = 0.5f;
-                volumeBasedReduction = 0.6f;
-            } else if (roomSize < 20.0f) {
-                // Medium rooms: slight reduction
-                roomSizeScaling = 0.7f;
-                smallRoomReduction = 0.8f;
-                volumeBasedReduction = 0.8f;
-            }
-            float actualVolumeReduction = Math.max(0.1f, Math.min(1.0f, estimatedVolume / 500.0f));
-            volumeBasedReduction *= actualVolumeReduction;
-
-            float roomSizeEmphasis = roomSize < 10.0f ? Config.getInstance().smallRoomEmphasis * smallRoomReduction : Config.getInstance().largeRoomEmphasis;
-
-            float diffusion = lerp(Config.getInstance().minDiffusion, Config.getInstance().maxDiffusion,
-                    roomComplexity * Config.getInstance().diffusionComplexityWeight *
-                            enclosureFactor * Config.getInstance().diffusionEnclosureWeight *
-                            weightedReverbStrength * Config.getInstance().diffusionReverbWeight *
-                            roomSizeEmphasis);
-            diffusion = clamp(diffusion, 0.1f, 1.0f);
-
-            float density = lerp(Config.getInstance().minDensity, 1.0f,
-                    enclosureFactor * (1.0f - roomSize / Config.getInstance().densityRoomSizeFactor) * roomSizeEmphasis);
-            density = clamp(density, 0.1f, 1.0f);
-
-            float overallGain = enclosureFactor * distanceAttenuation * roomSizeScaling * volumeBasedReduction *
-                    (Config.getInstance().baseReverbGain + reverbStrength * Config.getInstance().reverbGainMultiplier) *
-                    Config.getInstance().globalReverbIntensity;
-            overallGain = clamp(overallGain, 0.0f, Config.getInstance().maxOverallGain);
-
-            float gainHF = (1.0f - dynamicAbsorption) * airAbsorptionFactor * enclosureFactor;
-            gainHF = clamp(gainHF, 0.1f, 1.0f);
-
-            float airAbsorptionHF = airAbsorptionFactor * enclosureFactor + opennessFactor * Config.getInstance().outdoorHfLeak;
-            airAbsorptionHF = clamp(airAbsorptionHF, ReverbConstants.MIN_AIR_ABSORPTION_HF, ReverbConstants.MAX_AIR_ABSORPTION_HF);
-
-            float roomRolloff = lerp(1.0f, 0.0f, enclosureFactor) * (roomSize / Config.getInstance().roomRolloffSizeFactor);
-            roomRolloff = clamp(roomRolloff, ReverbConstants.MIN_ROOM_ROLLOFF, ReverbConstants.MAX_ROOM_ROLLOFF);
-
-            float sendFilterGain = overallGain;
-            float sendFilterGainHF = gainHF * Config.getInstance().sendFilterHfReduction;
-
-            float echoDensity = lerp(1.0f, 0.4f, roomSize / Config.getInstance().densityRoomSizeFactor) * enclosureFactor;
-            echoDensity = clamp(echoDensity, 0.1f, 1.0f);
-
-            float modulationTime = clamp(roomSize * Config.getInstance().modulationTimeMultiplier, ReverbConstants.MIN_MODULATION_TIME, ReverbConstants.MAX_MODULATION_TIME);
-            float modulationDepth = clamp(enclosureFactor * Config.getInstance().modulationDepthMultiplier, ReverbConstants.MIN_MODULATION_DEPTH, ReverbConstants.MAX_MODULATION_DEPTH);
-
-            float hfReference = clamp(Config.getInstance().baseHfReference - roomSize * Config.getInstance().hfRoomSizeFactor,
-                    ReverbConstants.MIN_HF_REFERENCE, ReverbConstants.MAX_HF_REFERENCE);
-            float lfReference = clamp(Config.getInstance().baseLfReference - roomSize * Config.getInstance().lfRoomSizeFactor,
-                    ReverbConstants.MIN_LF_REFERENCE, ReverbConstants.MAX_LF_REFERENCE);
-
-            float gainLF = clamp(1.0f - dynamicAbsorption * Config.getInstance().dynamicAbsorptionLfFactor, ReverbConstants.MIN_GAIN_LF, ReverbConstants.MAX_GAIN_LF);
-
-            float decayLfRatio = clamp(decayHfRatio * Config.getInstance().decayLfMultiplier,
-                    ReverbConstants.MIN_DECAY_HF_RATIO, ReverbConstants.MAX_DECAY_HF_RATIO);
-
-            float echoTime = clamp(roomSize * Config.getInstance().echoTimeMultiplier,
-                    ReverbConstants.MIN_ECHO_TIME, ReverbConstants.MAX_ECHO_TIME);
-            float echoDepth = clamp(echoDensity * Config.getInstance().echoDepthMultiplier,
-                    ReverbConstants.MIN_ECHO_DEPTH, ReverbConstants.MAX_ECHO_DEPTH);
-
-            // FIXED: Apply room size scaling to reflection gains and decay time
-            reflectionsGain *= roomSizeScaling;
-            reflectionsGain = clamp(reflectionsGain, ReverbConstants.MIN_REFLECTIONS_GAIN, ReverbConstants.MAX_REFLECTIONS_GAIN);
-
-            lateReverbGain *= roomSizeScaling;
-            lateReverbGain = clamp(lateReverbGain, ReverbConstants.MIN_LATE_REVERB_GAIN, ReverbConstants.MAX_LATE_REVERB_GAIN);
-
-            effectiveDecayTime *= roomSizeScaling;
-            effectiveDecayTime = clamp(effectiveDecayTime, ReverbConstants.MIN_EFFECTIVE_DECAY_TIME, ReverbConstants.MAX_EFFECTIVE_DECAY_TIME);
-
-// Apply all parameters to OpenAL
-            EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAIN, sendFilterGain);
-            EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAINHF, sendFilterGainHF);
-
-            alEffectf(reverbEffect, AL_EAXREVERB_DENSITY, density);
-            alEffectf(reverbEffect, AL_EAXREVERB_DIFFUSION, diffusion);
-            alEffectf(reverbEffect, AL_EAXREVERB_GAIN, overallGain);
-            alEffectf(reverbEffect, AL_EAXREVERB_GAINHF, gainHF);
-            alEffectf(reverbEffect, AL_EAXREVERB_GAINLF, gainLF);
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_TIME, effectiveDecayTime);
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_HFRATIO, decayHfRatio);
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_LFRATIO, decayLfRatio);
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_GAIN, reflectionsGain);
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_DELAY, reflectionsDelay);
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_GAIN, lateReverbGain);
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_DELAY, lateReverbDelay);
-            alEffectf(reverbEffect, AL_EAXREVERB_AIR_ABSORPTION_GAINHF, airAbsorptionHF);
-            alEffectf(reverbEffect, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR, roomRolloff);
-            alEffectf(reverbEffect, AL_EAXREVERB_ECHO_TIME, echoTime);
-            alEffectf(reverbEffect, AL_EAXREVERB_ECHO_DEPTH, echoDepth);
-            alEffectf(reverbEffect, AL_EAXREVERB_MODULATION_TIME, modulationTime);
-            alEffectf(reverbEffect, AL_EAXREVERB_MODULATION_DEPTH, modulationDepth);
-            alEffectf(reverbEffect, AL_EAXREVERB_HFREFERENCE, hfReference);
-            alEffectf(reverbEffect, AL_EAXREVERB_LFREFERENCE, lfReference);
-
-            AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlot, 0, sendFilter);
-
-        } catch (Exception e) {
-            System.err.println("Error applying dynamic reverb: " + e.getMessage());
-        }
-    }
-
-    public void applyLegacyReverbToSource(int sourceId) {
-        try {
-            if (getDistanceFromWallEchoDenom() == 0 || getReverbDenom() == 0 || getOutdoorLeakDenom() == 0)
-                return;
-
-            float wallDistance = (float) (RaycastingHelper.getDistanceFromWallEcho() / RaycastingHelper.getDistanceFromWallEchoDenom());
-            float occlusionPercent = (float) RaycastingHelper.getReverbStrength() / RaycastingHelper.getReverbDenom();
-            occlusionPercent = 1.0f - occlusionPercent;
-            float outdoorLeakPercent = (float) RaycastingHelper.getOutdoorLeak() / RaycastingHelper.getOutdoorLeakDenom();
-            outdoorLeakPercent = outdoorLeakPercent * 2;
-
-            float distanceMeters     = clamp(wallDistance, 1.0f, 100.0f);
-            occlusionPercent   = 1 - clamp(occlusionPercent+outdoorLeakPercent, 0.0f, 1.0f);
-            outdoorLeakPercent = clamp(outdoorLeakPercent, 0.0f, 1.0f);
-
-            float dryFactor = 1.0f - outdoorLeakPercent; // 0 = fully outdoor, 1 = fully indoor
-            float speedOfSound = 343.0f;
-
-            float wallDelay = (distanceMeters * 2.0f) / speedOfSound;
-
-            float decayTime        = clamp(wallDelay * 5.0f * dryFactor, 0.1f, 6.0f);
-            float reflectionsDelay = clamp(wallDelay * 0.5f, 0.005f, 0.05f);
-            float lateReverbDelay  = clamp(wallDelay, 0.01f, 0.1f);
-
-            float decayHfRatio     = lerp(0.5f, 1.3f, (1.0f - occlusionPercent) * dryFactor);
-            float diffusion        = lerp(0.3f, 1.0f, dryFactor * (1.0f - occlusionPercent));
-            float gainHF           = lerp(0.05f, 0.9f, (1.0f - occlusionPercent) * dryFactor);
-
-            float reflectionsGain  = lerp(0.0f, 0.7f, dryFactor);
-            float lateReverbGain   = lerp(0.0f, 1.0f, dryFactor);
-
-            float density          = lerp(0.3f, 1.0f, dryFactor);
-            float gain             = lerp(0.05f, 0.3f, dryFactor);
-            float airAbsorptionHF  = lerp(0.95f, 0.99f, dryFactor);
-            float roomRolloff      = 0.4f;
-
-            // Apply to OpenAL effect
-            EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAIN, gain);
-            EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAINHF, 1.0f);
-            alEffectf(reverbEffect, AL_EAXREVERB_DENSITY,                density);
-            alEffectf(reverbEffect, AL_EAXREVERB_GAIN,                   gain);
-            alEffectf(reverbEffect, AL_EAXREVERB_AIR_ABSORPTION_GAINHF,  airAbsorptionHF);
-            alEffectf(reverbEffect, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR,    roomRolloff);
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_TIME,         decayTime);
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_HFRATIO,      decayHfRatio);
-            alEffectf(reverbEffect, AL_EAXREVERB_DIFFUSION,          diffusion);
-            alEffectf(reverbEffect, AL_EAXREVERB_GAINHF,             gainHF);
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_DELAY,  reflectionsDelay);
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_DELAY,  lateReverbDelay);
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_GAIN,   reflectionsGain);
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_GAIN,   lateReverbGain);
-            AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlot, 0, sendFilter);
-        } catch (Exception e) {
-        }
-    }
-
-    public void applyInitalLegacyReverbToSource(int sourceId) {
-        try {
-            float wallDistance = (float) (RaycastingHelper.getDistanceFromWallEcho() / RaycastingHelper.getDistanceFromWallEchoDenom());
-            float occlusionPercent = (float) RaycastingHelper.getReverbStrength() / RaycastingHelper.getReverbDenom();
-            float outdoorLeakPercent = (float) RaycastingHelper.getOutdoorLeak() / RaycastingHelper.getOutdoorLeakDenom();
-
-//            System.out.println(occlusionPercent +" " + wallDistance + " " + outdoorLeakPercent);
-
-            float distanceMeters     = clamp(wallDistance, 1.0f, 100.0f);
-            occlusionPercent   = 1 - clamp(occlusionPercent+outdoorLeakPercent, 0.0f, 1.0f);
-            outdoorLeakPercent = clamp(outdoorLeakPercent, 0.0f, 1.0f);
-
-            float dryFactor = 1.0f - outdoorLeakPercent; // 0 = fully outdoor, 1 = fully indoor
-            float speedOfSound = 343.0f;
-
-            float wallDelay = (distanceMeters * 2.0f) / speedOfSound;
-
-            float decayTime        = clamp(wallDelay * 5.0f * dryFactor, 0.1f, 6.0f);
-            float reflectionsDelay = clamp(wallDelay * 0.5f, 0.005f, 0.05f);
-            float lateReverbDelay  = clamp(wallDelay, 0.01f, 0.1f);
-
-            float decayHfRatio     = lerp(0.5f, 1.3f, (1.0f - occlusionPercent) * dryFactor);
-            float diffusion        = lerp(0.3f, 1.0f, dryFactor * (1.0f - occlusionPercent));
-            float gainHF           = lerp(0.05f, 0.9f, (1.0f - occlusionPercent) * dryFactor);
-
-            float reflectionsGain  = lerp(0.0f, 0.7f, dryFactor);
-            float lateReverbGain   = lerp(0.0f, 1.0f, dryFactor);
-
-            float density          = lerp(0.3f, 1.0f, dryFactor);
-            float gain             = lerp(0.05f, 0.3f, dryFactor);
-            float airAbsorptionHF  = lerp(0.95f, 0.99f, dryFactor);
-            float roomRolloff      = 0.4f;
-
-            // Apply to OpenAL effect
-            AL11.alSourcef(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER_GAIN_AUTO, AL11.AL_FALSE);
-            AL11.alSourcef(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO, AL11.AL_FALSE);
-            EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAIN, gain);
-            EXTEfx.alFilterf(sendFilter, EXTEfx.AL_LOWPASS_GAINHF, 1.0f);
-            alEffectf(reverbEffect, AL_EAXREVERB_DENSITY,                density);
-            alEffectf(reverbEffect, AL_EAXREVERB_GAIN,                   gain);
-            alEffectf(reverbEffect, AL_EAXREVERB_AIR_ABSORPTION_GAINHF,  airAbsorptionHF);
-            alEffectf(reverbEffect, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR,    roomRolloff);
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_TIME,         decayTime);
-            alEffectf(reverbEffect, AL_EAXREVERB_DECAY_HFRATIO,      decayHfRatio);
-            alEffectf(reverbEffect, AL_EAXREVERB_DIFFUSION,          diffusion);
-            alEffectf(reverbEffect, AL_EAXREVERB_GAINHF,             gainHF);
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_DELAY,  reflectionsDelay);
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_DELAY,  lateReverbDelay);
-            alEffectf(reverbEffect, AL_EAXREVERB_REFLECTIONS_GAIN,   reflectionsGain);
-            alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_GAIN,   lateReverbGain);
-            if (outdoorLeakPercent < 0.95)
-                AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlot, 0, sendFilter);        } catch (Exception e) {
-        }
-    }
-
-    /**
-     * Initialize EFX reverb system once
-     */
-
-    public void initializeReverb() { // get default context
-        if (efxInitialized) cleanupEFXResources();
+    public void initializeReverb() {
         try {
             long currentContext = ALC10.alcGetCurrentContext();
-            long device = ALC10.alcGetContextsDevice(currentContext);
-            initializeReverb(currentContext, device);
+            if (currentContext == 0L) {
+                return;
+            }
+            long currentDevice = ALC10.alcGetContextsDevice(currentContext);
+            initializeReverb(currentContext, currentDevice);
+        } catch (Throwable t) {
+            SoundPhysicsPerfected.DEBUG_LOGGER.warn("Failed initializing OpenAL EFX: {}", t.toString());
+        }
+    }
+
+    public void initializeReverb(long context, long device) {
+        if (context == 0L || device == 0L) {
+            return;
+        }
+        try {
+            if (!ALC10.alcIsExtensionPresent(device, "ALC_EXT_EFX")) {
+                SoundPhysicsPerfected.DEBUG_LOGGER.warn("OpenAL ALC_EXT_EFX extension not found; acoustic FX disabled.");
+                return;
+            }
+            cleanupEFXResources();
+            AL11.alGetError();
+
+            maxAuxSends = Math.max(1, ALC10.alcGetInteger(device, EXTEfx.ALC_MAX_AUXILIARY_SENDS));
+            SoundPhysicsPerfected.DEBUG_LOGGER.info(
+                    "[USP OpenAL] Initializing 4-bus EAXReverb (maxAuxSends={}, version={}, refDistWorkaround={})",
+                    maxAuxSends, AL10.alGetString(AL10.AL_VERSION), hasReferenceDistanceBug()
+            );
+
+            for (int i = 0; i < 4; i++) {
+                auxFXSlots[i] = EXTEfx.alGenAuxiliaryEffectSlots();
+                EXTEfx.alAuxiliaryEffectSloti(auxFXSlots[i], EXTEfx.AL_EFFECTSLOT_AUXILIARY_SEND_AUTO, AL11.AL_TRUE);
+
+                reverbEffects[i] = EXTEfx.alGenEffects();
+                EXTEfx.alEffecti(reverbEffects[i], EXTEfx.AL_EFFECT_TYPE, EXTEfx.AL_EFFECT_EAXREVERB);
+
+                sendFilters[i] = EXTEfx.alGenFilters();
+                EXTEfx.alFilteri(sendFilters[i], EXTEfx.AL_FILTER_TYPE, EXTEfx.AL_FILTER_LOWPASS);
+            }
+
+            directFilter = EXTEfx.alGenFilters();
+            EXTEfx.alFilteri(directFilter, EXTEfx.AL_FILTER_TYPE, EXTEfx.AL_FILTER_LOWPASS);
+
             directBlockFilter = EXTEfx.alGenFilters();
             EXTEfx.alFilteri(directBlockFilter, EXTEfx.AL_FILTER_TYPE, EXTEfx.AL_FILTER_LOWPASS);
             EXTEfx.alFilterf(directBlockFilter, EXTEfx.AL_LOWPASS_GAIN, 0.0f);
             EXTEfx.alFilterf(directBlockFilter, EXTEfx.AL_LOWPASS_GAINHF, 0.0f);
-        } catch (Exception e) {
-            if(Config.getInstance().debug != DebugType.OFF)
-                System.err.println("Failed to initialize reverb: " + e.getMessage());
-        }
-    }
-    public void initializeReverb(long currentContext, long currentDevice) {
-        if (efxInitialized) cleanupEFXResources(); // restart audio engine ig
 
-        try {
-            // Check if EFX is available
-            if (!ALC10.alcIsExtensionPresent(currentDevice, "ALC_EXT_EFX")) {
-                System.out.println("EFX Extension not available - reverb disabled");
-                return;
-            }
-
-            // Create auxiliary effect slot
-            auxFXSlot = EXTEfx.alGenAuxiliaryEffectSlots();
-            EXTEfx.alAuxiliaryEffectSloti(auxFXSlot, EXTEfx.AL_EFFECTSLOT_AUXILIARY_SEND_AUTO, AL11.AL_TRUE);
-            logALError("Failed creating aux");
-
-            // Create reverb effect
-            reverbEffect = EXTEfx.alGenEffects();
-            EXTEfx.alEffecti(reverbEffect, EXTEfx.AL_EFFECT_TYPE, EXTEfx.AL_EFFECT_EAXREVERB);
-            logALError("Failed creating reverb effect");
-
-            muffleFilter = EXTEfx.alGenFilters();
-            EXTEfx.alFilteri(muffleFilter, EXTEfx.AL_FILTER_TYPE, EXTEfx.AL_FILTER_LOWPASS);
-            logALError("Failed creating Muffle Filter");
-
-            // Create send filter
-            sendFilter = EXTEfx.alGenFilters();
-            EXTEfx.alFilteri(sendFilter, EXTEfx.AL_FILTER_TYPE, EXTEfx.AL_FILTER_LOWPASS);
-            logALError("Failed creating Send Filter");
-
-            // Set basic reverb parameters (medium room)
-            setBasicReverbParams();
-
-            // Attach effect to slot
-            EXTEfx.alAuxiliaryEffectSloti(auxFXSlot, EXTEfx.AL_EFFECTSLOT_EFFECT, reverbEffect);
-            logALError("Failed attaching reverb to slot");
-
+            syncFourBusReverbParams();
+            logALError("OpenAL 4-bus EFX init");
             efxInitialized = true;
-            System.out.println("Reverb system initialized successfully");
-
-        } catch (Exception e) {
-//            System.err.println("Failed to initialize reverb: " + e.getMessage());
+        } catch (Throwable t) {
+            SoundPhysicsPerfected.DEBUG_LOGGER.error("Failed to initialize 4-bus OpenAL EFX", t);
+            efxInitialized = false;
         }
     }
 
     /**
-     * Set basic reverb parameters for a medium-sized room
+     * Synchronizes the 4 multi-decay EAXReverb buses with current config (reverbGain, reverbBrightness, attenuationFactor).
      */
-    private void setBasicReverbParams() {
-        // Basic medium room reverb settings
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_DENSITY, 0.5f);
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_DIFFUSION, 0.8f);
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_GAIN, 0.3f);
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_GAINHF, 0.8f);
-        EXTEfx.alEffectf(reverbEffect, AL_EAXREVERB_DECAY_TIME, 15f);
-        EXTEfx.alEffectf(reverbEffect, AL_EAXREVERB_DECAY_HFRATIO, 0.7f);
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_REFLECTIONS_GAIN, 0.2f);
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_LATE_REVERB_GAIN, 0.4f);
-        EXTEfx.alEffectf(reverbEffect, AL_EAXREVERB_LATE_REVERB_DELAY, 0.03f);
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_AIR_ABSORPTION_GAINHF, 0.99f);
-        EXTEfx.alEffectf(reverbEffect, EXTEfx.AL_EAXREVERB_ROOM_ROLLOFF_FACTOR, 0.0f);
+    public void syncFourBusReverbParams() {
+        Config cfg = Config.getInstance();
+        float revGain = cfg != null ? clamp(cfg.reverbGain, 0.1f, 3.0f) : 1.0f;
+        float revBright = cfg != null ? clamp(cfg.reverbBrightness, 0.1f, 2.0f) : 1.0f;
+        float atten = cfg != null ? clamp(cfg.attenuationFactor, 0.1f, 2.0f) : 1.0f;
+        float globalMult = 0.7f * revGain * 0.85f;
+
+        // Bus 0: 0.15s tight early reflections
+        applyBusEffect(0, 0.15f, 0.0f, 1.0f, 0.20f * globalMult, 0.99f, 0.6f * revBright,
+                2.5f, 0.001f, 1.26f, 0.011f, 0.994f, 0.16f * atten);
+        // Bus 1: 0.55s small/medium room
+        applyBusEffect(1, 0.55f, 0.0f, 1.0f, 0.30f * globalMult, 0.99f, 0.7f * revBright,
+                0.2f, 0.015f, 1.26f, 0.011f, 0.994f, 0.15f * atten);
+        // Bus 2: 1.68s stone hall / medium cave
+        applyBusEffect(2, 1.68f, 0.1f, 1.0f, 0.50f * globalMult, 0.99f, 0.7f * revBright,
+                0.0f, 0.021f, 1.26f, 0.021f, 0.994f, 0.13f * atten);
+        // Bus 3: 4.142s deep cavern / cathedral
+        applyBusEffect(3, 4.142f, 0.5f, 1.0f, 0.40f * globalMult, 0.89f, 0.7f * revBright,
+                0.0f, 0.025f, 1.26f, 0.021f, 0.994f, 0.11f * atten);
+    }
+
+    private void applyBusEffect(int bus, float decayTime, float density, float diffusion,
+                                float gain, float gainHf, float decayHfRatio,
+                                float reflectionsGain, float reflectionsDelay,
+                                float lateReverbGain, float lateReverbDelay,
+                                float airAbsorptionGainHf, float roomRolloff) {
+        int fx = reverbEffects[bus];
+        int slot = auxFXSlots[bus];
+        if (fx == 0 || slot == 0) return;
+
+        alEffectf(fx, AL_EAXREVERB_DENSITY, clamp(density, 0.0f, 1.0f));
+        alEffectf(fx, AL_EAXREVERB_DIFFUSION, clamp(diffusion, 0.0f, 1.0f));
+        alEffectf(fx, AL_EAXREVERB_GAIN, clamp(gain, 0.0f, 1.0f));
+        alEffectf(fx, AL_EAXREVERB_GAINHF, clamp(gainHf, 0.0f, 1.0f));
+        alEffectf(fx, AL_EAXREVERB_DECAY_TIME, clamp(decayTime, 0.1f, 20.0f));
+        alEffectf(fx, AL_EAXREVERB_DECAY_HFRATIO, clamp(decayHfRatio, 0.1f, 2.0f));
+        alEffectf(fx, AL_EAXREVERB_REFLECTIONS_GAIN, clamp(reflectionsGain, 0.0f, 3.16f));
+        alEffectf(fx, AL_EAXREVERB_REFLECTIONS_DELAY, clamp(reflectionsDelay, 0.0f, 0.3f));
+        alEffectf(fx, AL_EAXREVERB_LATE_REVERB_GAIN, clamp(lateReverbGain, 0.0f, 10.0f));
+        alEffectf(fx, AL_EAXREVERB_LATE_REVERB_DELAY, clamp(lateReverbDelay, 0.0f, 0.1f));
+        alEffectf(fx, AL_EAXREVERB_AIR_ABSORPTION_GAINHF, clamp(airAbsorptionGainHf, 0.892f, 1.0f));
+        alEffectf(fx, AL_EAXREVERB_ROOM_ROLLOFF_FACTOR, clamp(roomRolloff, 0.0f, 10.0f));
+
+        EXTEfx.alAuxiliaryEffectSloti(slot, EXTEfx.AL_EFFECTSLOT_EFFECT, fx);
+    }
+
+    /**
+     * Applies full 4-bus EFX reverb sends, direct lowpass occlusion filter, and air absorption
+     * to a single OpenAL source.
+     */
+    public void applyFullEnvironment(int sourceId,
+                                     float directGain, float directCutoff,
+                                     float sg0, float sg1, float sg2, float sg3,
+                                     float sc0, float sc1, float sc2, float sc3,
+                                     float airAbsorption) {
+        if (!efxInitialized || sourceId <= 0) return;
+        try {
+            if (!EXTEfx.alIsAuxiliaryEffectSlot(auxFXSlots[0])) {
+                initializeReverb();
+                if (!efxInitialized) return;
+            }
+            if (maxAuxSends >= 4) {
+                EXTEfx.alFilterf(sendFilters[0], EXTEfx.AL_LOWPASS_GAIN, clamp(sg0, 0.0f, 1.0f));
+                EXTEfx.alFilterf(sendFilters[0], EXTEfx.AL_LOWPASS_GAINHF, clamp(sc0, 0.0f, 1.0f));
+                AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlots[0], 3, sendFilters[0]);
+            }
+            if (maxAuxSends >= 3) {
+                EXTEfx.alFilterf(sendFilters[1], EXTEfx.AL_LOWPASS_GAIN, clamp(sg1, 0.0f, 1.0f));
+                EXTEfx.alFilterf(sendFilters[1], EXTEfx.AL_LOWPASS_GAINHF, clamp(sc1, 0.0f, 1.0f));
+                AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlots[1], 2, sendFilters[1]);
+            }
+            if (maxAuxSends >= 2) {
+                EXTEfx.alFilterf(sendFilters[2], EXTEfx.AL_LOWPASS_GAIN, clamp(sg2, 0.0f, 1.0f));
+                EXTEfx.alFilterf(sendFilters[2], EXTEfx.AL_LOWPASS_GAINHF, clamp(sc2, 0.0f, 1.0f));
+                AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlots[2], 1, sendFilters[2]);
+            }
+            if (maxAuxSends >= 1) {
+                EXTEfx.alFilterf(sendFilters[3], EXTEfx.AL_LOWPASS_GAIN, clamp(sg3, 0.0f, 1.0f));
+                EXTEfx.alFilterf(sendFilters[3], EXTEfx.AL_LOWPASS_GAINHF, clamp(sc3, 0.0f, 1.0f));
+                AL11.alSource3i(sourceId, EXTEfx.AL_AUXILIARY_SEND_FILTER, auxFXSlots[3], 0, sendFilters[3]);
+            }
+
+            if (directFilter != 0) {
+                EXTEfx.alFilterf(directFilter, EXTEfx.AL_LOWPASS_GAIN, clamp(directGain, 0.0f, 1.0f));
+                EXTEfx.alFilterf(directFilter, EXTEfx.AL_LOWPASS_GAINHF, clamp(directCutoff, 0.0f, 1.0f));
+                AL11.alSourcei(sourceId, EXTEfx.AL_DIRECT_FILTER, directFilter);
+            }
+
+            AL11.alSourcef(sourceId, EXTEfx.AL_AIR_ABSORPTION_FACTOR, clamp(airAbsorption, 0.0f, 10.0f));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public void setDefaultEnvironment(int sourceId) {
+        applyFullEnvironment(sourceId, 1.0f, 1.0f, 0f, 0f, 0f, 0f, 1f, 1f, 1f, 1f, 0.0f);
+    }
+
+    public void setSoundPosition(int sourceId, float x, float y, float z) {
+        if (sourceId <= 0) return;
+        try {
+            AL11.alSource3f(sourceId, AL11.AL_POSITION, x, y, z);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Compatibility helper for Simple Voice Chat self-reverb and legacy call sites.
+     */
+    public void applyReverbToSource(int sourceId) {
+        AcousticFrameSnapshot snap = com.redsmods.sound_physics_perfected.acoustic.mc.AcousticPipeline.getInstance().getLatestSnapshot();
+        float enc = (snap != null && snap.valid) ? clamp(snap.listenerEnclosure, 0.0f, 1.0f) : 0.25f;
+        applyFullEnvironment(sourceId, 1.0f, 1.0f,
+                enc * 0.4f, enc * 0.6f, enc * 0.5f, enc * 0.3f,
+                1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
     }
 
     public void cleanupEFXResources() {
-        if (!efxInitialized) return;
-
         try {
-            System.out.println("Cleaning up EFX resources...");
-
-            // Clear queues and maps
-            FXQueue.clear();
-
-            // Delete OpenAL EFX objects if they exist
-            if (auxFXSlot != 0) {
-                EXTEfx.alDeleteAuxiliaryEffectSlots(auxFXSlot);
-                auxFXSlot = 0;
+            for (int i = 0; i < 4; i++) {
+                if (auxFXSlots[i] != 0) {
+                    EXTEfx.alDeleteAuxiliaryEffectSlots(auxFXSlots[i]);
+                    auxFXSlots[i] = 0;
+                }
+                if (reverbEffects[i] != 0) {
+                    EXTEfx.alDeleteEffects(reverbEffects[i]);
+                    reverbEffects[i] = 0;
+                }
+                if (sendFilters[i] != 0) {
+                    EXTEfx.alDeleteFilters(sendFilters[i]);
+                    sendFilters[i] = 0;
+                }
             }
-
-            if (reverbEffect != 0) {
-                EXTEfx.alDeleteEffects(reverbEffect);
-                reverbEffect = 0;
+            if (directFilter != 0) {
+                EXTEfx.alDeleteFilters(directFilter);
+                directFilter = 0;
             }
-
-            if (muffleFilter != 0) {
-                EXTEfx.alDeleteFilters(muffleFilter);
-                muffleFilter = 0;
-            }
-
-            if (sendFilter != 0) {
-                EXTEfx.alDeleteFilters(sendFilter);
-                sendFilter = 0;
-            }
-
             if (directBlockFilter != 0) {
                 EXTEfx.alDeleteFilters(directBlockFilter);
                 directBlockFilter = 0;
             }
-
-            efxInitialized = false;
-            System.out.println("EFX resources cleaned up successfully");
-
-        } catch (Exception e) {
-            System.err.println("Error cleaning up EFX resources: " + e.getMessage());
-            // Reset everything anyway to prevent issues
-            auxFXSlot = 0;
-            reverbEffect = 0;
-            muffleFilter = 0;
-            sendFilter = 0;
-            efxInitialized = false;
+        } catch (Throwable ignored) {
+            for (int i = 0; i < 4; i++) {
+                auxFXSlots[i] = 0;
+                reverbEffects[i] = 0;
+                sendFilters[i] = 0;
+            }
+            directFilter = 0;
             directBlockFilter = 0;
+        } finally {
+            efxInitialized = false;
         }
     }
 
-    /**
-    Muffle filter stuff
-     **/
-    public void applyMuffleToSource(int sourceId, float muffleStrength) {
-        try {
-            // Clamp muffle strength between 0.0 (no muffling) and 1.0 (maximum muffling)
-            muffleStrength = clamp(muffleStrength, 0.0f, 1.0f);
-
-            // Calculate filter parameters based on muffle strength
-            float lowpassGain = lerp(1.0f, 0.2f, muffleStrength);     // Overall volume reduction
-            float lowpassGainHF = lerp(1.0f, 0.1f, muffleStrength);   // High frequency attenuation
-
-            // Apply low-pass filter (main muffling effect)
-            if (!EXTEfx.alIsAuxiliaryEffectSlot(auxFXSlot)) { // smth aint right.
-                System.err.println("Muffle Filter isn't defined properly");
-                cleanupEFXResources();
-                initializeReverb();
-                return;
-            }
-
-            if (muffleFilter != -1) {
-                EXTEfx.alFilterf(muffleFilter, EXTEfx.AL_LOWPASS_GAIN, lowpassGain);
-                EXTEfx.alFilterf(muffleFilter, EXTEfx.AL_LOWPASS_GAINHF, lowpassGainHF);
-                AL11.alSourcei(sourceId, EXTEfx.AL_DIRECT_FILTER, muffleFilter);
-            }
-
-        } catch (Exception e) {
-            // Handle errors silently like the original function
-        }
-    }
-
-    private static float clamp(float a, float b, float c) {
-        return Math.min(Math.max(a,b),c);
+    private static float clamp(float v, float min, float max) {
+        return v < min ? min : (v > max ? max : v);
     }
 
     public static void logALError(String errorMessage) {
         int error = AL11.alGetError();
-
         if (error == AL11.AL_NO_ERROR) {
             return;
         }
-
         String errorName = switch (error) {
             case AL11.AL_INVALID_NAME -> "AL_INVALID_NAME";
             case AL11.AL_INVALID_ENUM -> "AL_INVALID_ENUM";
@@ -611,7 +303,6 @@ public class OpenALEffectsHandler {
             case AL11.AL_OUT_OF_MEMORY -> "AL_OUT_OF_MEMORY";
             default -> Integer.toString(error);
         };
-
         SoundPhysicsPerfected.DEBUG_LOGGER.error("{}: OpenAL error {}", errorMessage, errorName);
     }
 }

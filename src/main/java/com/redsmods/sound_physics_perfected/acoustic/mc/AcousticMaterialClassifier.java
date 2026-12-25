@@ -58,6 +58,11 @@ public final class AcousticMaterialClassifier {
             return AcousticVoxel.pack(AcousticVoxel.MAT_AIR, AcousticVoxel.MAT_AIR,
                     AcousticVoxel.SHAPE_AIR, false, false, AcousticVoxel.CUSTOM_BARRIER);
         }
+        // Jukebox & zero-occlusion non-solid decorative blocks (matching SPR OcclusionConfig)
+        if (block == Blocks.JUKEBOX || block == Blocks.LADDER || block == Blocks.SCAFFOLDING
+                || block == Blocks.VINE || block == Blocks.GLOW_LICHEN) {
+            return AcousticVoxel.AIR;
+        }
 
         // Fluids (water / lava)
         FluidState fluid = state.getFluidState();
@@ -147,13 +152,27 @@ public final class AcousticMaterialClassifier {
         if (state.is(BlockTags.TERRACOTTA)) {
             return AcousticVoxel.MAT_CLAY;
         }
-        if (block == Blocks.HAY_BLOCK || block == Blocks.MOSS_BLOCK || block == Blocks.SPONGE || block == Blocks.WET_SPONGE) {
+        if (block == Blocks.SPONGE || block == Blocks.WET_SPONGE) {
+            return AcousticVoxel.MAT_WOOL;
+        }
+        if (block == Blocks.HAY_BLOCK || block == Blocks.MOSS_BLOCK || block == Blocks.HONEY_BLOCK
+                || block == Blocks.SCULK || block == Blocks.SCULK_CATALYST) {
             return AcousticVoxel.MAT_SOFT_ORGANIC;
+        }
+        if (block == Blocks.NETHERRACK || block == Blocks.CRIMSON_NYLIUM || block == Blocks.WARPED_NYLIUM) {
+            return AcousticVoxel.MAT_CLAY;
         }
 
         // SoundType heuristic (fast, works across vanilla & modded blocks)
         SoundType soundType = state.getSoundType();
-        if (soundType == SoundType.GLASS || soundType == SoundType.AMETHYST) {
+        if (soundType == SoundType.AMETHYST || soundType == SoundType.DEEPSLATE
+                || soundType == SoundType.DEEPSLATE_BRICKS || soundType == SoundType.DEEPSLATE_TILES
+                || soundType == SoundType.TUFF || soundType == SoundType.BASALT
+                || soundType == SoundType.CALCITE || soundType == SoundType.DRIPSTONE_BLOCK
+                || soundType == SoundType.NETHER_BRICKS) {
+            return AcousticVoxel.MAT_HARD_STONE;
+        }
+        if (soundType == SoundType.GLASS) {
             return AcousticVoxel.MAT_GLASS;
         }
         if (soundType == SoundType.WOOL) {

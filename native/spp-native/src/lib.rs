@@ -68,22 +68,22 @@ mod tests {
         w_f32(&mut buf, 36, 0.0);
         w_f32(&mut buf, 40, 1.0);
         w_f32(&mut buf, 44, 64.0);
-        w_u32(&mut buf, 48, 64);
+        w_u32(&mut buf, 48, 32);
         w_u32(&mut buf, 52, 4);
-        w_f32(&mut buf, 56, 0.9);
-        w_f32(&mut buf, 60, 0.4);
-        w_f32(&mut buf, 64, 6.0);
-        w_f32(&mut buf, 68, 0.25);
-        w_f32(&mut buf, 72, 5.0);
-        w_f32(&mut buf, 76, 10.0);
-        w_f32(&mut buf, 80, 2.0);
-        w_f32(&mut buf, 84, 2.0);
-        w_f32(&mut buf, 88, 0.2);
-        w_f32(&mut buf, 92, 0.003);
-        w_f32(&mut buf, 96, 343.0);
-        w_f32(&mut buf, 100, 0.161);
-        w_f32(&mut buf, 104, 1.0);
-        w_f32(&mut buf, 108, 0.7);
+        w_f32(&mut buf, 56, 1.0);    // block_absorption
+        w_f32(&mut buf, 60, 0.35);   // occlusion_variation
+        w_f32(&mut buf, 64, 64.0);   // max_occlusion
+        w_f32(&mut buf, 68, 0.25);   // ema_alpha
+        w_f32(&mut buf, 72, 5.0);    // cache_ttl_ticks
+        w_f32(&mut buf, 76, 1.5);    // reverb_distance
+        w_f32(&mut buf, 80, 1.0);    // global_reverb_intensity
+        w_f32(&mut buf, 84, 0.0);    // reverb_attenuation_dist
+        w_f32(&mut buf, 88, 0.9);    // underwater_filter
+        w_f32(&mut buf, 92, 0.25);   // non_full_occlusion_factor
+        w_f32(&mut buf, 96, 343.0);  // sound_speed
+        w_f32(&mut buf, 100, 0.161); // rt60_sabine_constant
+        w_u32(&mut buf, 104, 32);    // source_rays
+        w_u32(&mut buf, 108, 4);     // source_bounces
         w_u64(&mut buf, 112, 12345);
         w_f32(&mut buf, 120, 0.35);
         w_u32(&mut buf, 124, reserved_flags);
@@ -285,15 +285,49 @@ mod tests {
         let mut fout = vec![0u8; FRAME_OUT_HEADER_BYTES + 2 * SOURCE_OUT_STRIDE];
         assert_eq!(world.tick_frame(&fin, &mut fout), STATUS_OK);
 
-        let cave_local_enc = r_f32(&fout, FRAME_OUT_HEADER_BYTES + 36);
-        let outdoor_local_enc = r_f32(&fout, FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE + 36);
-        let cave_rev_send = r_f32(&fout, FRAME_OUT_HEADER_BYTES + 16);
-        let outdoor_rev_send = r_f32(&fout, FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE + 16);
+        let cave_send_sum = r_f32(&fout, FRAME_OUT_HEADER_BYTES + 16)
+            + r_f32(&fout, FRAME_OUT_HEADER_BYTES + 20)
+            + r_f32(&fout, FRAME_OUT_HEADER_BYTES + 24)
+            + r_f32(&fout, FRAME_OUT_HEADER_BYTES + 28);
+        let outdoor_send_sum = r_f32(&fout, FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE + 16)
+            + r_f32(&fout, FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE + 20)
+            + r_f32(&fout, FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE + 24)
+            + r_f32(&fout, FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE + 28);
         assert!(
-            cave_local_enc > outdoor_local_enc + 0.4,
-            "cave source should have much higher local enclosure: cave={cave_local_enc}, outdoor={outdoor_local_enc}"
+            cave_send_sum > outdoor_send_sum + 0.3,
+            "cave source should have much stronger 4-band reverb than outdoor: cave={cave_send_sum}, outdoor={outdoor_send_sum}"
         );
-        assert!(cave_rev_send > outdoor_rev_send);
+    }
+
+    #[test]
+    fn test_stone_cave_vs_wool_room_reverb_contrast() {
+        let mut stone_room = AcousticWorld::new(MaterialLut::default());
+        let mut wool_room = AcousticWorld::new(MaterialLut::default());
+        for x in -6..=6 {
+            for y in 0..=8 {
+                for z in -6..=6 {
+                    if x == -6 || x == 6 || y == 0 || y == 8 || z == -6 || z == 6 {
+                        set_block(&mut stone_room, x, y, z, stone_cube());
+                        set_block(&mut wool_room, x, y, z, wool_cube());
+                    }
+                }
+            }
+        }
+        let srcs = [(1u64, 3.0, 2.5, 0.0, 64.0)];
+        let fin = make_frame_in(1, -2.0, 2.5, 0.0, &srcs, ENGINE_FLAG_DISABLE_AMORTIZATION);
+        let mut out_stone = vec![0u8; FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE];
+        let mut out_wool = vec![0u8; FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE];
+        assert_eq!(stone_room.tick_frame(&fin, &mut out_stone), STATUS_OK);
+        assert_eq!(wool_room.tick_frame(&fin, &mut out_wool), STATUS_OK);
+
+        let stone_late = r_f32(&out_stone, FRAME_OUT_HEADER_BYTES + 24)
+            + r_f32(&out_stone, FRAME_OUT_HEADER_BYTES + 28);
+        let wool_late = r_f32(&out_wool, FRAME_OUT_HEADER_BYTES + 24)
+            + r_f32(&out_wool, FRAME_OUT_HEADER_BYTES + 28);
+        assert!(
+            stone_late > wool_late + 0.25,
+            "stone room late reverb ({stone_late}) must dramatically exceed wool room ({wool_late})"
+        );
     }
 
     #[test]
@@ -334,7 +368,7 @@ mod tests {
         let fin = make_frame_in(1, 0.5, 2.5, 0.0, &srcs, ENGINE_FLAG_DISABLE_AMORTIZATION);
         let mut fout = vec![0u8; FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE];
         assert_eq!(w2.tick_frame(&fin, &mut fout), STATUS_OK);
-        let virt_z = r_f32(&fout, FRAME_OUT_HEADER_BYTES + 32);
+        let virt_z = r_f32(&fout, FRAME_OUT_HEADER_BYTES + 56);
         assert!(
             virt_z > 0.3,
             "expected virtual_z to bend toward doorway (+Z), got {virt_z}"
@@ -385,7 +419,7 @@ mod tests {
         assert_eq!(r_u32(&fout512, 8), MAX_SOURCES as u32);
         for i in 0..MAX_SOURCES {
             let off = FRAME_OUT_HEADER_BYTES + i * SOURCE_OUT_STRIDE;
-            for f in (8..40).step_by(4) {
+            for f in (8..68).step_by(4) {
                 let val = r_f32(&fout512, off + f);
                 assert!(val.is_finite(), "non-finite output at source {i} field {f}: {val}");
             }

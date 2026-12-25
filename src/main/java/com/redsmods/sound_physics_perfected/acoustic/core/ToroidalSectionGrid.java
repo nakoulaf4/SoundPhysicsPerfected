@@ -129,4 +129,12 @@ public final class ToroidalSectionGrid {
     public long getWorldEpoch() {
         return worldEpoch;
     }
+
+    public short getVoxel(int x, int y, int z) {
+        AcousticSection sec = getSection(x >> 4, y >> 4, z >> 4);
+        if (sec == null) {
+            return AcousticVoxel.AIR;
+        }
+        return sec.getVoxelUnchecked(x & 15, y & 15, z & 15);
+    }
 }

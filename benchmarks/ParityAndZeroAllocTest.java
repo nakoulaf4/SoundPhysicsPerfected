@@ -62,22 +62,22 @@ public final class ParityAndZeroAllocTest {
         fin.putFloat(AcousticProtocol.IN_LOOK_Y, 0f);
         fin.putFloat(AcousticProtocol.IN_LOOK_Z, 1f);
         fin.putFloat(AcousticProtocol.IN_MAX_RAY_DIST, 64.0f);
-        fin.putInt(AcousticProtocol.IN_RAYS_PER_TICK, 64);
+        fin.putInt(AcousticProtocol.IN_RAYS_PER_TICK, 32);
         fin.putInt(AcousticProtocol.IN_MAX_BOUNCES, 4);
-        fin.putFloat(AcousticProtocol.IN_BOUNCE_ENERGY_RETAIN, 0.9f);
-        fin.putFloat(AcousticProtocol.IN_PERMEATION_ABSORPTION, 0.4f);
-        fin.putFloat(AcousticProtocol.IN_MAX_BLOCKS_PERMEATED, 6.0f);
+        fin.putFloat(AcousticProtocol.IN_BLOCK_ABSORPTION, 1.0f);
+        fin.putFloat(AcousticProtocol.IN_OCCLUSION_VARIATION, 0.35f);
+        fin.putFloat(AcousticProtocol.IN_MAX_OCCLUSION, 64.0f);
         fin.putFloat(AcousticProtocol.IN_EMA_ALPHA, 0.25f);
         fin.putFloat(AcousticProtocol.IN_CACHE_TTL_TICKS, 5.0f);
-        fin.putFloat(AcousticProtocol.IN_LOCAL_PROBE_TTL_TICKS, 10.0f);
-        fin.putFloat(AcousticProtocol.IN_GLOBAL_REVERB_INTENSITY, 2.0f);
-        fin.putFloat(AcousticProtocol.IN_INDOOR_BIAS, 2.0f);
-        fin.putFloat(AcousticProtocol.IN_OUTDOOR_BIAS, 0.2f);
-        fin.putFloat(AcousticProtocol.IN_AIR_ABSORPTION_RATE, 0.003f);
+        fin.putFloat(AcousticProtocol.IN_REVERB_DISTANCE, 1.5f);
+        fin.putFloat(AcousticProtocol.IN_GLOBAL_REVERB_INTENSITY, 1.0f);
+        fin.putFloat(AcousticProtocol.IN_REVERB_ATTENUATION_DIST, 0.0f);
+        fin.putFloat(AcousticProtocol.IN_UNDERWATER_FILTER, 0.9f);
+        fin.putFloat(AcousticProtocol.IN_NON_FULL_OCCLUSION_FACTOR, 0.25f);
         fin.putFloat(AcousticProtocol.IN_SOUND_SPEED, 343.0f);
         fin.putFloat(AcousticProtocol.IN_RT60_SABINE_CONSTANT, 0.161f);
-        fin.putFloat(AcousticProtocol.IN_MAX_OVERALL_GAIN, 1.0f);
-        fin.putFloat(AcousticProtocol.IN_SEND_FILTER_HF_REDUCTION, 0.7f);
+        fin.putInt(AcousticProtocol.IN_SOURCE_RAYS, 32);
+        fin.putInt(AcousticProtocol.IN_SOURCE_BOUNCES, 4);
         fin.putLong(AcousticProtocol.IN_RNG_SEED, 202604L);
         fin.putFloat(AcousticProtocol.IN_DIRECTION_SLERP_RATE, 0.35f);
         fin.putInt(AcousticProtocol.IN_RESERVED_FLAGS, reservedFlags);
@@ -139,7 +139,7 @@ public final class ParityAndZeroAllocTest {
                     if (outRust.getLong(base) != outJava.getLong(base)) {
                         throw new AssertionError(sceneName + " source_id mismatch at " + i);
                     }
-                    for (int f = 8; f < 40; f += 4) {
+                    for (int f = 8; f < 68; f += 4) {
                         float vr = outRust.getFloat(base + f);
                         float vj = outJava.getFloat(base + f);
                         float diff = Math.abs(vr - vj);
@@ -147,6 +147,9 @@ public final class ParityAndZeroAllocTest {
                             maxDiff = diff;
                             worstField = "src[" + i + "]@" + f + " (tick=" + tick + ", rust=" + vr + ", java=" + vj + ")";
                         }
+                    }
+                    if (outRust.getInt(base + 68) != outJava.getInt(base + 68)) {
+                        throw new AssertionError(sceneName + " flags_out mismatch at src[" + i + "]");
                     }
                 }
             }

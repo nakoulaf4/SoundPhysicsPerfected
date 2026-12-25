@@ -85,10 +85,9 @@ public class RedPermeatedSoundInstance extends RedTickableInstance {
         if (Math.abs(targetReverbSendGainHf - reverbSendGainHf) <= 0.002f) reverbSendGainHf = targetReverbSendGainHf;
 
         if (sourceSet && AL10.alIsSource(id)) {
-            Config cfg = Config.getInstance();
-            boolean applyDirect = cfg != null && cfg.permeation;
-            boolean applyReverb = cfg != null && cfg.reverb && cfg.legacyReverb == com.redsmods.sound_physics_perfected.ReverbHelpers.LegacyReverb.MODERN;
-            fxHandler.applySourceDirectAndSend(id, permeationIndex, directGainHf, reverbSendGain, reverbSendGainHf, applyDirect, applyReverb);
+            fxHandler.applyFullEnvironment(id, permeationIndex, directGainHf,
+                    reverbSendGain, reverbSendGain, reverbSendGain, reverbSendGain,
+                    reverbSendGainHf, reverbSendGainHf, reverbSendGainHf, reverbSendGainHf, 1.0f);
         }
     }
 

@@ -317,4 +317,15 @@ impl ToroidalGrid {
     pub fn world_epoch(&self) -> u64 {
         self.world_epoch
     }
+
+    #[inline(always)]
+    pub fn get_voxel(&self, x: i32, y: i32, z: i32) -> u16 {
+        let sx = x >> 4;
+        let sy = y >> 4;
+        let sz = z >> 4;
+        match self.get_section(sx, sy, sz) {
+            Some(sec) => sec.get_voxel_unchecked((x & 15) as usize, (y & 15) as usize, (z & 15) as usize),
+            None => AIR,
+        }
+    }
 }

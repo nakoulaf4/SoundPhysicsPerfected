@@ -1,5 +1,6 @@
 package com.redsmods.sound_physics_perfected.mixin.client;
 
+import com.redsmods.sound_physics_perfected.acoustic.mc.AcousticPipeline;
 import com.redsmods.sound_physics_perfected.acoustic.mc.ClientWorldBridge;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -32,11 +33,13 @@ public abstract class ClientLevelAcousticMixin {
     //? if >=1.21.6 {
     /*@Inject(method = "disconnect(Lnet/minecraft/network/chat/Component;)V", at = @At("HEAD"))
     private void spp$onDisconnect(net.minecraft.network.chat.Component reason, CallbackInfo ci) {
+        AcousticPipeline.getInstance().clearListenerState();
         ClientWorldBridge.onWorldDisconnect();
     }
     *///?} else {
     @Inject(method = "disconnect()V", at = @At("HEAD"))
     private void spp$onDisconnect(CallbackInfo ci) {
+        AcousticPipeline.getInstance().clearListenerState();
         ClientWorldBridge.onWorldDisconnect();
     }
     //?}

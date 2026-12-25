@@ -66,80 +66,82 @@ public final class AcousticVoxel {
 
     public static final int MATERIAL_COUNT = 16;
 
-    // Default LUT tables (16 entries each)
+    // Default LUT tables (16 entries each), calibrated to physically realistic / SPR acoustics:
+    //   DEFAULT_ABSORPTION_BROADBAND = per-block occlusion density (Wool/Sponge=1.5, Stone/Metal/Wood/Dirt=1.0, Glass/Snow=0.1, Water=0.25)
+    //   DEFAULT_REFLECTIVITY_BROADBAND = reflection energy multiplier (Stone/Deepslate=1.5, Metal=1.25, Clay/Netherrack=1.1, Glass/Ice=0.75, Wood=0.4, Dirt=0.3, Snow=0.15, Wool/Leaves/Moss=0.1)
     public static final float[] DEFAULT_ABSORPTION_BROADBAND = {
             0.00f, // 0: Air
-            0.22f, // 1: Foliage / Leaves
-            0.45f, // 2: Glass / Ice
-            0.85f, // 3: Cloth / Carpet / Snow
-            2.40f, // 4: Wool / Vibration dampener
-            0.75f, // 5: Wood
-            0.95f, // 6: Dirt / Sand / Gravel
-            1.10f, // 7: Clay / Terracotta
-            1.35f, // 8: Stone / Brick / Deepslate
-            1.55f, // 9: Hard Stone / Basalt
-            1.85f, // 10: Metal
-            2.80f, // 11: Obsidian / Bedrock
-            0.18f, // 12: Water
-            0.35f, // 13: Lava
-            1.30f, // 14: Soft Organic (hay/moss/sponge)
-            3.50f  // 15: Custom max absorb
+            0.15f, // 1: Foliage / Leaves
+            0.10f, // 2: Glass / Ice
+            0.10f, // 3: Cloth / Carpet / Snow
+            1.50f, // 4: Wool / Sponge / Vibration dampener
+            1.00f, // 5: Wood
+            1.00f, // 6: Dirt / Sand / Gravel
+            1.00f, // 7: Clay / Terracotta / Netherrack
+            1.00f, // 8: Stone / Brick / Deepslate
+            1.05f, // 9: Hard Stone / Basalt / Tuff
+            1.00f, // 10: Metal / Copper / Iron
+            1.35f, // 11: Obsidian / Bedrock
+            0.25f, // 12: Water
+            0.75f, // 13: Lava
+            0.85f, // 14: Soft Organic (moss/hay/honey/sculk)
+            2.00f  // 15: Custom max absorb
     };
 
     public static final float[] DEFAULT_ABSORPTION_HF = {
             0.00f, // 0: Air
-            0.45f, // 1: Foliage
-            0.75f, // 2: Glass
-            1.65f, // 3: Cloth / Snow
-            4.20f, // 4: Wool
-            1.35f, // 5: Wood
-            1.60f, // 6: Dirt
-            1.80f, // 7: Clay
-            2.30f, // 8: Stone
-            2.60f, // 9: Hard Stone
-            3.10f, // 10: Metal
-            4.60f, // 11: Obsidian
-            0.55f, // 12: Water
-            0.85f, // 13: Lava
-            2.40f, // 14: Soft Organic
-            5.50f  // 15: Custom max absorb
+            0.35f, // 1: Foliage
+            0.25f, // 2: Glass
+            0.35f, // 3: Cloth / Snow
+            2.60f, // 4: Wool
+            1.40f, // 5: Wood
+            1.45f, // 6: Dirt
+            1.50f, // 7: Clay
+            1.70f, // 8: Stone
+            1.80f, // 9: Hard Stone
+            1.85f, // 10: Metal
+            2.40f, // 11: Obsidian
+            0.65f, // 12: Water
+            1.15f, // 13: Lava
+            1.60f, // 14: Soft Organic
+            3.20f  // 15: Custom max absorb
     };
 
     public static final float[] DEFAULT_REFLECTIVITY_BROADBAND = {
             0.00f, // 0: Air
-            0.20f, // 1: Foliage
-            0.82f, // 2: Glass
-            0.18f, // 3: Cloth / Snow
-            0.10f, // 4: Wool
-            0.65f, // 5: Wood
-            0.40f, // 6: Dirt
-            0.72f, // 7: Clay
-            0.88f, // 8: Stone
-            0.90f, // 9: Hard Stone
-            0.95f, // 10: Metal
-            0.92f, // 11: Obsidian
-            0.35f, // 12: Water
-            0.30f, // 13: Lava
-            0.22f, // 14: Soft Organic
+            0.10f, // 1: Foliage / Leaves
+            0.75f, // 2: Glass / Ice
+            0.15f, // 3: Cloth / Snow
+            0.10f, // 4: Wool / Sponge
+            0.40f, // 5: Wood
+            0.30f, // 6: Dirt / Grass / Gravel
+            1.10f, // 7: Clay / Terracotta / Netherrack / Mud Bricks
+            1.50f, // 8: Stone / Deepslate / Bricks / Dripstone
+            1.50f, // 9: Hard Stone / Basalt / Tuff / Amethyst
+            1.25f, // 10: Metal / Copper / Iron
+            1.50f, // 11: Obsidian / Netherite / Ancient Debris
+            0.30f, // 12: Water
+            0.25f, // 13: Lava
+            0.15f, // 14: Soft Organic (moss/hay/sculk)
             0.05f  // 15: Custom max absorb
     };
 
     public static final float[] DEFAULT_REFLECTIVITY_HF = {
             0.00f, // 0: Air
-            0.15f, // 1: Foliage
-            0.88f, // 2: Glass
+            0.08f, // 1: Foliage
+            0.80f, // 2: Glass
             0.10f, // 3: Cloth / Snow
             0.05f, // 4: Wool
-            0.55f, // 5: Wood
-            0.30f, // 6: Dirt
-            0.65f, // 7: Clay
-            0.82f, // 8: Stone
-            0.86f, // 9: Hard Stone
-            0.94f, // 10: Metal
-            0.88f, // 11: Obsidian
-            0.25f, // 12: Water
-            0.20f, // 13: Lava
-            0.12f, // 14: Soft Organic
+            0.35f, // 5: Wood
+            0.22f, // 6: Dirt
+            0.95f, // 7: Clay
+            1.35f, // 8: Stone
+            1.40f, // 9: Hard Stone
+            1.25f, // 10: Metal
+            1.40f, // 11: Obsidian
+            0.20f, // 12: Water
+            0.18f, // 13: Lava
+            0.10f, // 14: Soft Organic
             0.03f  // 15: Custom max absorb
     };
 

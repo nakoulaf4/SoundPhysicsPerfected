@@ -142,9 +142,9 @@ pub fn compute_eax_reverb(hdr: &FrameInHeader, ema: &RoomEmaState) -> ReverbPara
 
     let is_indoors = sky < 0.35;
     let raw_enclosure = if is_indoors {
-        (1.0 - sky) * hdr.indoor_bias.clamp(0.1, 4.0) * 0.5
+        (1.0 - sky) * 1.0
     } else {
-        (1.0 - sky) * hdr.outdoor_bias.clamp(0.0, 4.0)
+        (1.0 - sky) * 0.25
     };
     let enclosure = if underwater {
         raw_enclosure.max(0.75).clamp(0.0, 1.0)
@@ -154,12 +154,10 @@ pub fn compute_eax_reverb(hdr: &FrameInHeader, ema: &RoomEmaState) -> ReverbPara
     let openness = 1.0 - enclosure;
 
     // Eyring-Sabine RT60 using mean free path: for convex room MFP = 4V / S -> V / S = MFP / 4
-    // RT60 = sabine * (4V / S) / (-4 * ln(1 - alpha)) ~ sabine * mfp / max(abs, 0.05)
     let room_radius = (mfp * 0.75).clamp(1.0, 100.0);
     let eyring_denom = (-((1.0 - abs).max(0.05)).ln()).max(0.05);
     let raw_rt60 = (sabine * mfp / eyring_denom).clamp(0.1, 8.0);
 
-    // Small room scaling (preserves SPP's intimate small room feel)
     let room_size_scale = if room_radius < 1.5 {
         0.15
     } else if room_radius < 4.0 {
@@ -176,7 +174,7 @@ pub fn compute_eax_reverb(hdr: &FrameInHeader, ema: &RoomEmaState) -> ReverbPara
         (raw_rt60 * enclosure * (0.4 + 0.6 * room_size_scale)).clamp(0.1, 8.0)
     };
 
-    let air_abs = (1.0 - mfp * hdr.air_absorption_rate.clamp(0.0, 0.05)).clamp(0.1, 1.0);
+    let air_abs = (1.0 - mfp * 0.003).clamp(0.1, 1.0);
     let decay_hf_ratio = if underwater {
         0.18
     } else {
@@ -191,9 +189,8 @@ pub fn compute_eax_reverb(hdr: &FrameInHeader, ema: &RoomEmaState) -> ReverbPara
     let reflections_gain = (ema.early_ratio * enclosure * room_size_scale * intensity * 0.65).clamp(0.0, 3.0);
     let late_reverb_gain = ((0.25 + ema.late_strength) * enclosure * room_size_scale * intensity * 0.85).clamp(0.0, 10.0);
 
-    let max_gain = hdr.max_overall_gain.clamp(0.0, 1.0);
     let gain = (enclosure * room_size_scale * (0.12 + 0.42 * (1.0 - sky)) * intensity * 0.5)
-        .clamp(0.0, max_gain);
+        .clamp(0.0, 1.0);
     let gain_hf = if underwater {
         0.15
     } else {

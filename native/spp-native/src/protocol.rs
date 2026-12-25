@@ -1,6 +1,6 @@
-//! Binary Little-Endian ABI v1 matching `AcousticProtocol.java` byte-for-byte.
+//! Binary Little-Endian ABI v2 matching `AcousticProtocol.java` byte-for-byte.
 
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 pub const MAX_SOURCES: usize = 512;
 
 pub const MATERIAL_LUT_BYTES: usize = 256;
@@ -12,7 +12,7 @@ pub const BLOCK_DELTA_STRIDE: usize = 16;
 pub const FRAME_IN_HEADER_BYTES: usize = 128;
 pub const SOURCE_IN_STRIDE: usize = 32;
 pub const FRAME_OUT_HEADER_BYTES: usize = 128;
-pub const SOURCE_OUT_STRIDE: usize = 40;
+pub const SOURCE_OUT_STRIDE: usize = 72;
 
 pub const LISTENER_FLAG_UNDERWATER: u32 = 1;
 pub const LISTENER_FLAG_PERMEATION: u32 = 1 << 1;
@@ -21,10 +21,19 @@ pub const LISTENER_FLAG_RESET_EMA: u32 = 1 << 3;
 
 pub const ENGINE_FLAG_DISABLE_AMORTIZATION: u32 = 1;
 pub const ENGINE_FLAG_DISABLE_CACHE: u32 = 1 << 1;
+pub const ENGINE_FLAG_STRICT_OCCLUSION: u32 = 1 << 2;
+pub const ENGINE_FLAG_DISABLE_DIRECTION_EVAL: u32 = 1 << 3;
+pub const ENGINE_FLAG_SKIP_LISTENER_PASS: u32 = 1 << 4;
 
 pub const SRC_FLAG_SKIP_LOCAL_PROBE: u32 = 1;
 pub const SRC_FLAG_VOICECHAT: u32 = 1 << 1;
 pub const SRC_FLAG_FORCE_REFRESH: u32 = 1 << 2;
+pub const SRC_FLAG_BLOCK_SOUND: u32 = 1 << 3;
+pub const SRC_FLAG_NO_REDIRECT: u32 = 1 << 4;
+pub const SRC_FLAG_REDIRECT_NON_OCCLUDED: u32 = 1 << 5;
+
+pub const SRC_OUT_FLAG_REDIRECTED: u32 = 1;
+pub const SRC_OUT_FLAG_UNDERWATER: u32 = 1 << 1;
 
 pub const STATUS_OK: u32 = 0;
 pub const STATUS_ERR_INVALID_HANDLE: u32 = 1;
@@ -53,20 +62,20 @@ pub struct FrameInHeader {
     pub max_ray_dist: f32,
     pub rays_per_tick: u32,
     pub max_bounces: u32,
-    pub bounce_energy_retain: f32,
-    pub permeation_absorption: f32,
-    pub max_blocks_permeated: f32,
+    pub block_absorption: f32,
+    pub occlusion_variation: f32,
+    pub max_occlusion: f32,
     pub ema_alpha: f32,
     pub cache_ttl_ticks: f32,
-    pub local_probe_ttl_ticks: f32,
+    pub reverb_distance: f32,
     pub global_reverb_intensity: f32,
-    pub indoor_bias: f32,
-    pub outdoor_bias: f32,
-    pub air_absorption_rate: f32,
+    pub reverb_attenuation_dist: f32,
+    pub underwater_filter: f32,
+    pub non_full_occlusion_factor: f32,
     pub sound_speed: f32,
     pub rt60_sabine_constant: f32,
-    pub max_overall_gain: f32,
-    pub send_filter_hf_reduction: f32,
+    pub source_rays: u32,
+    pub source_bounces: u32,
     pub rng_seed: u64,
     pub direction_slerp_rate: f32,
     pub reserved_flags: u32,
@@ -115,12 +124,14 @@ pub struct SourceOut {
     pub source_id: u64,
     pub direct_gain: f32,
     pub direct_gain_hf: f32,
-    pub reverb_send_gain: f32,
-    pub reverb_send_gain_hf: f32,
+    pub send_gain: [f32; 4],
+    pub send_cutoff: [f32; 4],
     pub virtual_x: f32,
     pub virtual_y: f32,
     pub virtual_z: f32,
-    pub local_enclosure: f32,
+    pub occlusion: f32,
+    pub shared_airspace: f32,
+    pub flags_out: u32,
 }
 
 #[inline(always)]
@@ -195,20 +206,20 @@ impl FrameInHeader {
             max_ray_dist: r_f32(bytes, 44),
             rays_per_tick: r_u32(bytes, 48),
             max_bounces: r_u32(bytes, 52),
-            bounce_energy_retain: r_f32(bytes, 56),
-            permeation_absorption: r_f32(bytes, 60),
-            max_blocks_permeated: r_f32(bytes, 64),
+            block_absorption: r_f32(bytes, 56),
+            occlusion_variation: r_f32(bytes, 60),
+            max_occlusion: r_f32(bytes, 64),
             ema_alpha: r_f32(bytes, 68),
             cache_ttl_ticks: r_f32(bytes, 72),
-            local_probe_ttl_ticks: r_f32(bytes, 76),
+            reverb_distance: r_f32(bytes, 76),
             global_reverb_intensity: r_f32(bytes, 80),
-            indoor_bias: r_f32(bytes, 84),
-            outdoor_bias: r_f32(bytes, 88),
-            air_absorption_rate: r_f32(bytes, 92),
+            reverb_attenuation_dist: r_f32(bytes, 84),
+            underwater_filter: r_f32(bytes, 88),
+            non_full_occlusion_factor: r_f32(bytes, 92),
             sound_speed: r_f32(bytes, 96),
             rt60_sabine_constant: r_f32(bytes, 100),
-            max_overall_gain: r_f32(bytes, 104),
-            send_filter_hf_reduction: r_f32(bytes, 108),
+            source_rays: r_u32(bytes, 104),
+            source_bounces: r_u32(bytes, 108),
             rng_seed: r_u64(bytes, 112),
             direction_slerp_rate: r_f32(bytes, 120),
             reserved_flags: r_u32(bytes, 124),
@@ -287,10 +298,18 @@ pub fn write_source_out(out: &mut [u8], index: usize, s: &SourceOut) {
     w_u64(out, off, s.source_id);
     w_f32(out, off + 8, s.direct_gain);
     w_f32(out, off + 12, s.direct_gain_hf);
-    w_f32(out, off + 16, s.reverb_send_gain);
-    w_f32(out, off + 20, s.reverb_send_gain_hf);
-    w_f32(out, off + 24, s.virtual_x);
-    w_f32(out, off + 28, s.virtual_y);
-    w_f32(out, off + 32, s.virtual_z);
-    w_f32(out, off + 36, s.local_enclosure);
+    w_f32(out, off + 16, s.send_gain[0]);
+    w_f32(out, off + 20, s.send_gain[1]);
+    w_f32(out, off + 24, s.send_gain[2]);
+    w_f32(out, off + 28, s.send_gain[3]);
+    w_f32(out, off + 32, s.send_cutoff[0]);
+    w_f32(out, off + 36, s.send_cutoff[1]);
+    w_f32(out, off + 40, s.send_cutoff[2]);
+    w_f32(out, off + 44, s.send_cutoff[3]);
+    w_f32(out, off + 48, s.virtual_x);
+    w_f32(out, off + 52, s.virtual_y);
+    w_f32(out, off + 56, s.virtual_z);
+    w_f32(out, off + 60, s.occlusion);
+    w_f32(out, off + 64, s.shared_airspace);
+    w_u32(out, off + 68, s.flags_out);
 }

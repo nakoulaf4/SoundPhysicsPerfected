@@ -162,6 +162,26 @@ public class Config {
     @CustomDescription("yacl3.config.unbound_sound_physics:config.showF3Overlay.description")
     @SerialEntry public boolean showF3Overlay = true;
 
+    // Realistic Multi-Bus Acoustic Physics (SPR-calibrated defaults)
+    @SerialEntry public float reverbGain = 1.0f;
+    @SerialEntry public float reverbBrightness = 1.0f;
+    @SerialEntry public float reverbDistance = 1.5f;
+    @SerialEntry public float reverbAttenuationDistance = 0.0f;
+    @SerialEntry public float blockAbsorption = 1.0f;
+    @SerialEntry public float occlusionVariation = 0.35f;
+    @SerialEntry public float maxOcclusion = 64.0f;
+    @SerialEntry public float nonFullBlockOcclusionFactor = 0.25f;
+    @SerialEntry public float airAbsorption = 1.0f;
+    @SerialEntry public float underwaterFilter = 0.9f;
+    @SerialEntry public float attenuationFactor = 1.0f;
+    @SerialEntry public int sourceRays = 32;
+    @SerialEntry public int sourceBounces = 4;
+    @SerialEntry public boolean soundDirectionEvaluation = true;
+    @SerialEntry public boolean redirectNonOccludedSounds = false;
+    @SerialEntry public boolean updateMovingSounds = true;
+    @SerialEntry public int soundUpdateInterval = 4;
+    @SerialEntry public boolean evaluateAmbientSounds = false;
+
     // Original settings
     @AutoGen(category = "general", group = "main")
     @IntField(min = 0, max = 2000)

@@ -727,3 +727,350 @@ fn box_exit_with_normal(
         (tz, 0.0, 0.0, -(step_z as f32))
     }
 }
+
+/// SPR-calibrated occlusion accumulation along segment `(ox, oy, oz) -> (tx, ty, tz)` using
+/// 2-level hierarchical empty-space skipping (`16x16x16` -> `4x4x4` -> voxel) and analytical
+/// slab AABB intersection. Skips the origin block `(floor(ox), floor(oy), floor(oz))` to avoid
+/// self-occlusion on block-placed/block-break sounds, and early-outs as soon as `acc >= cap`.
+#[allow(clippy::too_many_arguments)]
+pub fn trace_occlusion_segment(
+    grid: &ToroidalGrid,
+    lut: &MaterialLut,
+    ox: f32,
+    oy: f32,
+    oz: f32,
+    tx: f32,
+    ty: f32,
+    tz: f32,
+    non_full_factor: f32,
+    cap: f32,
+) -> f32 {
+    let ddx = tx - ox;
+    let ddy = ty - oy;
+    let ddz = tz - oz;
+    let total_dist = (ddx * ddx + ddy * ddy + ddz * ddz).sqrt();
+    if !(total_dist.is_finite() && total_dist > 1.0e-4) || cap <= 0.0 {
+        return 0.0;
+    }
+
+    let dx = ddx / total_dist;
+    let dy = ddy / total_dist;
+    let dz = ddz / total_dist;
+    let inv_dx = safe_inv(dx);
+    let inv_dy = safe_inv(dy);
+    let inv_dz = safe_inv(dz);
+
+    let step_x = if dx > 0.0 { 1 } else if dx < 0.0 { -1 } else { 0 };
+    let step_y = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 };
+    let step_z = if dz > 0.0 { 1 } else if dz < 0.0 { -1 } else { 0 };
+
+    let start_vx = floor_clamped_i32(ox);
+    let start_vy = floor_clamped_i32(oy);
+    let start_vz = floor_clamped_i32(oz);
+
+    let mut vx = start_vx;
+    let mut vy = start_vy;
+    let mut vz = start_vz;
+    let mut t = 0.0f32;
+    let mut acc = 0.0f32;
+
+    for _ in 0..MAX_DDA_STEPS {
+        if t >= total_dist {
+            break;
+        }
+        let sx = vx >> 4;
+        let sy = vy >> 4;
+        let sz = vz >> 4;
+
+        let Some(section) = grid.get_section(sx, sy, sz) else {
+            let min_x = (sx << 4) as f32;
+            let min_y = (sy << 4) as f32;
+            let min_z = (sz << 4) as f32;
+            let t_exit = box_exit_t(
+                ox, oy, oz, inv_dx, inv_dy, inv_dz, step_x, step_y, step_z,
+                min_x, min_x + 16.0, min_y, min_y + 16.0, min_z, min_z + 16.0,
+            );
+            t = (t_exit + EPS_STEP).max(t + EPS_STEP);
+            if t >= total_dist {
+                break;
+            }
+            vx = floor_clamped_i32(ox + dx * t);
+            vy = floor_clamped_i32(oy + dy * t);
+            vz = floor_clamped_i32(oz + dz * t);
+            continue;
+        };
+
+        if section.macro_mask == 0 {
+            let min_x = (sx << 4) as f32;
+            let min_y = (sy << 4) as f32;
+            let min_z = (sz << 4) as f32;
+            let t_exit = box_exit_t(
+                ox, oy, oz, inv_dx, inv_dy, inv_dz, step_x, step_y, step_z,
+                min_x, min_x + 16.0, min_y, min_y + 16.0, min_z, min_z + 16.0,
+            );
+            t = (t_exit + EPS_STEP).max(t + EPS_STEP);
+            if t >= total_dist {
+                break;
+            }
+            vx = floor_clamped_i32(ox + dx * t);
+            vy = floor_clamped_i32(oy + dy * t);
+            vz = floor_clamped_i32(oz + dz * t);
+            continue;
+        }
+
+        let lx = (vx & 15) as usize;
+        let ly = (vy & 15) as usize;
+        let lz = (vz & 15) as usize;
+        let mx = lx >> 2;
+        let my = ly >> 2;
+        let mz = lz >> 2;
+        let macro_bit = ((my << 4) | (mz << 2) | mx) as u32;
+
+        if (section.macro_mask & (1u64 << macro_bit)) == 0 {
+            let min_x = ((sx << 4) + ((mx << 2) as i32)) as f32;
+            let min_y = ((sy << 4) + ((my << 2) as i32)) as f32;
+            let min_z = ((sz << 4) + ((mz << 2) as i32)) as f32;
+            let t_exit = box_exit_t(
+                ox, oy, oz, inv_dx, inv_dy, inv_dz, step_x, step_y, step_z,
+                min_x, min_x + 4.0, min_y, min_y + 4.0, min_z, min_z + 4.0,
+            );
+            t = (t_exit + EPS_STEP).max(t + EPS_STEP);
+            if t >= total_dist {
+                break;
+            }
+            vx = floor_clamped_i32(ox + dx * t);
+            vy = floor_clamped_i32(oy + dy * t);
+            vz = floor_clamped_i32(oz + dz * t);
+            continue;
+        }
+
+        let fx = vx as f32;
+        let fy = vy as f32;
+        let fz = vz as f32;
+        let tx_n = if step_x > 0 { (fx + 1.0 - ox) * inv_dx } else if step_x < 0 { (fx - ox) * inv_dx } else { f32::INFINITY };
+        let ty_n = if step_y > 0 { (fy + 1.0 - oy) * inv_dy } else if step_y < 0 { (fy - oy) * inv_dy } else { f32::INFINITY };
+        let tz_n = if step_z > 0 { (fz + 1.0 - oz) * inv_dz } else if step_z < 0 { (fz - oz) * inv_dz } else { f32::INFINITY };
+        let t_next = tx_n.min(ty_n).min(tz_n);
+        let t_seg_end = t_next.min(total_dist);
+
+        if !(vx == start_vx && vy == start_vy && vz == start_vz) {
+            let packed = section.get_voxel_unchecked(lx, ly, lz);
+            if packed != 0 && is_solid_occluder(packed) {
+                let sc = shape_class(packed);
+                let a_idx = absorption_idx(packed);
+                let base_occ = lut.absorption_broadband[a_idx];
+                if base_occ > 0.0 {
+                    let contrib = match sc {
+                        SHAPE_FULL_CUBE => base_occ * (t_seg_end - t).clamp(0.15, 1.75),
+                        SHAPE_BOTTOM_SLAB => {
+                            if let Some((ta, tb, _, _, _)) = intersect_aabb_clipped(
+                                ox, oy, oz, inv_dx, inv_dy, inv_dz,
+                                fx, fx + 1.0, fy, fy + 0.5, fz, fz + 1.0,
+                                t, t_seg_end,
+                            ) {
+                                base_occ * non_full_factor * (tb - ta).clamp(0.15, 1.5)
+                            } else {
+                                0.0
+                            }
+                        }
+                        SHAPE_TOP_SLAB => {
+                            if let Some((ta, tb, _, _, _)) = intersect_aabb_clipped(
+                                ox, oy, oz, inv_dx, inv_dy, inv_dz,
+                                fx, fx + 1.0, fy + 0.5, fy + 1.0, fz, fz + 1.0,
+                                t, t_seg_end,
+                            ) {
+                                base_occ * non_full_factor * (tb - ta).clamp(0.15, 1.5)
+                            } else {
+                                0.0
+                            }
+                        }
+                        SHAPE_THIN_PANE | SHAPE_PARTIAL => base_occ * non_full_factor,
+                        SHAPE_FLUID => base_occ * (t_seg_end - t).max(0.0),
+                        _ => 0.0,
+                    };
+                    acc += contrib;
+                    if acc >= cap {
+                        return cap;
+                    }
+                }
+            }
+        }
+
+        if t_next >= total_dist {
+            break;
+        }
+        if tx_n <= ty_n && tx_n <= tz_n {
+            vx += step_x;
+            t = tx_n.max(t + 1.0e-6);
+        } else if ty_n <= tz_n {
+            vy += step_y;
+            t = ty_n.max(t + 1.0e-6);
+        } else {
+            vz += step_z;
+            t = tz_n.max(t + 1.0e-6);
+        }
+    }
+
+    acc
+}
+
+/// Fast hierarchical line-of-sight visibility test for SPR shared-airspace checks.
+/// Returns `true` if no solid reflective/occluding block obstructs `(ox, oy, oz) -> (tx, ty, tz)`.
+#[allow(clippy::too_many_arguments)]
+pub fn has_line_of_sight(
+    grid: &ToroidalGrid,
+    ox: f32,
+    oy: f32,
+    oz: f32,
+    tx: f32,
+    ty: f32,
+    tz: f32,
+) -> bool {
+    let ddx = tx - ox;
+    let ddy = ty - oy;
+    let ddz = tz - oz;
+    let total_dist = (ddx * ddx + ddy * ddy + ddz * ddz).sqrt();
+    if !(total_dist.is_finite() && total_dist > 1.0e-3) {
+        return true;
+    }
+
+    let dx = ddx / total_dist;
+    let dy = ddy / total_dist;
+    let dz = ddz / total_dist;
+    let inv_dx = safe_inv(dx);
+    let inv_dy = safe_inv(dy);
+    let inv_dz = safe_inv(dz);
+
+    let step_x = if dx > 0.0 { 1 } else if dx < 0.0 { -1 } else { 0 };
+    let step_y = if dy > 0.0 { 1 } else if dy < 0.0 { -1 } else { 0 };
+    let step_z = if dz > 0.0 { 1 } else if dz < 0.0 { -1 } else { 0 };
+
+    let mut vx = floor_clamped_i32(ox);
+    let mut vy = floor_clamped_i32(oy);
+    let mut vz = floor_clamped_i32(oz);
+    let mut t = 0.0f32;
+    let max_t = (total_dist - 0.05).max(0.0);
+
+    for _ in 0..MAX_DDA_STEPS {
+        if t >= max_t {
+            return true;
+        }
+        let sx = vx >> 4;
+        let sy = vy >> 4;
+        let sz = vz >> 4;
+
+        let Some(section) = grid.get_section(sx, sy, sz) else {
+            let min_x = (sx << 4) as f32;
+            let min_y = (sy << 4) as f32;
+            let min_z = (sz << 4) as f32;
+            let t_exit = box_exit_t(
+                ox, oy, oz, inv_dx, inv_dy, inv_dz, step_x, step_y, step_z,
+                min_x, min_x + 16.0, min_y, min_y + 16.0, min_z, min_z + 16.0,
+            );
+            t = (t_exit + EPS_STEP).max(t + EPS_STEP);
+            if t >= max_t {
+                return true;
+            }
+            vx = floor_clamped_i32(ox + dx * t);
+            vy = floor_clamped_i32(oy + dy * t);
+            vz = floor_clamped_i32(oz + dz * t);
+            continue;
+        };
+
+        if section.macro_mask == 0 {
+            let min_x = (sx << 4) as f32;
+            let min_y = (sy << 4) as f32;
+            let min_z = (sz << 4) as f32;
+            let t_exit = box_exit_t(
+                ox, oy, oz, inv_dx, inv_dy, inv_dz, step_x, step_y, step_z,
+                min_x, min_x + 16.0, min_y, min_y + 16.0, min_z, min_z + 16.0,
+            );
+            t = (t_exit + EPS_STEP).max(t + EPS_STEP);
+            if t >= max_t {
+                return true;
+            }
+            vx = floor_clamped_i32(ox + dx * t);
+            vy = floor_clamped_i32(oy + dy * t);
+            vz = floor_clamped_i32(oz + dz * t);
+            continue;
+        }
+
+        let lx = (vx & 15) as usize;
+        let ly = (vy & 15) as usize;
+        let lz = (vz & 15) as usize;
+        let mx = lx >> 2;
+        let my = ly >> 2;
+        let mz = lz >> 2;
+        let macro_bit = ((my << 4) | (mz << 2) | mx) as u32;
+
+        if (section.macro_mask & (1u64 << macro_bit)) == 0 {
+            let min_x = ((sx << 4) + ((mx << 2) as i32)) as f32;
+            let min_y = ((sy << 4) + ((my << 2) as i32)) as f32;
+            let min_z = ((sz << 4) + ((mz << 2) as i32)) as f32;
+            let t_exit = box_exit_t(
+                ox, oy, oz, inv_dx, inv_dy, inv_dz, step_x, step_y, step_z,
+                min_x, min_x + 4.0, min_y, min_y + 4.0, min_z, min_z + 4.0,
+            );
+            t = (t_exit + EPS_STEP).max(t + EPS_STEP);
+            if t >= max_t {
+                return true;
+            }
+            vx = floor_clamped_i32(ox + dx * t);
+            vy = floor_clamped_i32(oy + dy * t);
+            vz = floor_clamped_i32(oz + dz * t);
+            continue;
+        }
+
+        let fx = vx as f32;
+        let fy = vy as f32;
+        let fz = vz as f32;
+        let tx_n = if step_x > 0 { (fx + 1.0 - ox) * inv_dx } else if step_x < 0 { (fx - ox) * inv_dx } else { f32::INFINITY };
+        let ty_n = if step_y > 0 { (fy + 1.0 - oy) * inv_dy } else if step_y < 0 { (fy - oy) * inv_dy } else { f32::INFINITY };
+        let tz_n = if step_z > 0 { (fz + 1.0 - oz) * inv_dz } else if step_z < 0 { (fz - oz) * inv_dz } else { f32::INFINITY };
+        let t_next = tx_n.min(ty_n).min(tz_n);
+        let t_seg_end = t_next.min(max_t);
+
+        let packed = section.get_voxel_unchecked(lx, ly, lz);
+        if packed != 0 && is_solid_occluder(packed) {
+            let sc = shape_class(packed);
+            match sc {
+                SHAPE_FULL_CUBE | SHAPE_THIN_PANE | SHAPE_PARTIAL => return false,
+                SHAPE_BOTTOM_SLAB
+                    if intersect_aabb_clipped(
+                        ox, oy, oz, inv_dx, inv_dy, inv_dz,
+                        fx, fx + 1.0, fy, fy + 0.5, fz, fz + 1.0,
+                        t, t_seg_end,
+                    ).is_some() =>
+                {
+                    return false;
+                }
+                SHAPE_TOP_SLAB
+                    if intersect_aabb_clipped(
+                        ox, oy, oz, inv_dx, inv_dy, inv_dz,
+                        fx, fx + 1.0, fy + 0.5, fy + 1.0, fz, fz + 1.0,
+                        t, t_seg_end,
+                    ).is_some() =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+        }
+
+        if t_next >= max_t {
+            return true;
+        }
+        if tx_n <= ty_n && tx_n <= tz_n {
+            vx += step_x;
+            t = tx_n.max(t + 1.0e-6);
+        } else if ty_n <= tz_n {
+            vy += step_y;
+            t = ty_n.max(t + 1.0e-6);
+        } else {
+            vz += step_z;
+            t = tz_n.max(t + 1.0e-6);
+        }
+    }
+
+    true
+}

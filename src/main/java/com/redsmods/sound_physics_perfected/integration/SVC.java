@@ -144,33 +144,33 @@ public class SVC implements VoicechatPlugin {
         AcousticFrameSnapshot snap = pipeline.getLatestSnapshot();
         float directGain = 1.0f;
         float directGainHf = 1.0f;
-        float reverbSendGain = 0.0f;
-        float reverbSendGainHf = 0.7f;
+        float sg0 = 0f, sg1 = 0f, sg2 = 0f, sg3 = 0f;
+        float sc0 = 1f, sc1 = 1f, sc2 = 1f, sc3 = 1f;
         if (snap != null && snap.valid) {
-            fxHandler.applyGlobalReverbFromSnapshot(snap);
             int idx = snap.findSourceIndex(extId);
             if (idx >= 0) {
                 directGain = snap.directGain[idx];
                 directGainHf = snap.directGainHf[idx];
-                reverbSendGain = snap.reverbSendGain[idx];
-                reverbSendGainHf = snap.reverbSendGainHf[idx];
-            } else {
-                reverbSendGain = snap.gain;
-                reverbSendGainHf = snap.gainHf * Config.getInstance().sendFilterHfReduction;
+                sg0 = snap.sendGain0[idx]; sg1 = snap.sendGain1[idx];
+                sg2 = snap.sendGain2[idx]; sg3 = snap.sendGain3[idx];
+                sc0 = snap.sendCutoff0[idx]; sc1 = snap.sendCutoff1[idx];
+                sc2 = snap.sendCutoff2[idx]; sc3 = snap.sendCutoff3[idx];
             }
         }
 
         try {
-            fxHandler.applySourceDirectAndSend(
+            Config cfg = Config.getInstance();
+            boolean muffle = cfg != null && cfg.voicechatMuffle;
+            boolean rev = cfg != null && cfg.voicechatReverb;
+            fxHandler.applyFullEnvironment(
                     openALSource,
-                    directGain,
-                    directGainHf,
-                    reverbSendGain,
-                    reverbSendGainHf,
-                    Config.getInstance().voicechatMuffle,
-                    Config.getInstance().voicechatReverb
+                    muffle ? directGain : 1.0f,
+                    muffle ? directGainHf : 1.0f,
+                    rev ? sg0 : 0f, rev ? sg1 : 0f, rev ? sg2 : 0f, rev ? sg3 : 0f,
+                    sc0, sc1, sc2, sc3,
+                    cfg != null ? cfg.airAbsorption : 1.0f
             );
-            if (Config.getInstance().voicechatMuffleVolume) {
+            if (cfg != null && cfg.voicechatMuffleVolume) {
                 float volumeMultiplier = Math.max(0.0f, Math.min(1.0f, directGain));
                 org.lwjgl.openal.AL10.alSourcef(openALSource, org.lwjgl.openal.AL10.AL_GAIN, volumeMultiplier);
             }
@@ -181,20 +181,13 @@ public class SVC implements VoicechatPlugin {
 
     private void applyOpenALEffects(int openALSource, float occlusion) {
         try {
-            if(Config.getInstance().voicechatReverb)  fxHandler.applyReverbToSource(openALSource);
-            if(Config.getInstance().voicechatMuffle)  fxHandler.applyMuffleToSource(openALSource, occlusion);
-
-//            System.out.println("Applying effects to OpenAL source: " + openALSource +
-//                    ", occlusion: " + String.format("%.2f", occlusion));
-            if(Config.getInstance().voicechatMuffleVolume) {
-                float volumeMultiplier = 1-occlusion;
-                volumeMultiplier = Math.max(0.0f, Math.min(1.0f, volumeMultiplier));
+            if (Config.getInstance().voicechatReverb) fxHandler.applyReverbToSource(openALSource);
+            if (Config.getInstance().voicechatMuffleVolume) {
+                float volumeMultiplier = Math.max(0.0f, Math.min(1.0f, 1.0f - occlusion));
                 org.lwjgl.openal.AL10.alSourcef(openALSource, org.lwjgl.openal.AL10.AL_GAIN, volumeMultiplier);
             }
-
         } catch (Exception e) {
             System.err.println("Failed to apply OpenAL effects: " + e.getMessage());
-            e.printStackTrace();
         }
     }
 

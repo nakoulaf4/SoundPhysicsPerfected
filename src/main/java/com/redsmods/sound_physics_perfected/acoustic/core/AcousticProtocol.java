@@ -10,7 +10,7 @@ import java.nio.ByteOrder;
 public final class AcousticProtocol {
     private AcousticProtocol() {}
 
-    public static final int ABI_VERSION = 1;
+    public static final int ABI_VERSION = 2;
     public static final int MAX_SOURCES = 512;
 
     // Buffer sizes & strides (all multiples of 8 bytes)
@@ -23,7 +23,7 @@ public final class AcousticProtocol {
     public static final int FRAME_IN_HEADER_BYTES = 128;
     public static final int SOURCE_IN_STRIDE = 32;
     public static final int FRAME_OUT_HEADER_BYTES = 128;
-    public static final int SOURCE_OUT_STRIDE = 40;
+    public static final int SOURCE_OUT_STRIDE = 72;
 
     // FrameIn header offsets
     public static final int IN_ABI_VERSION = 0;
@@ -39,20 +39,20 @@ public final class AcousticProtocol {
     public static final int IN_MAX_RAY_DIST = 44;
     public static final int IN_RAYS_PER_TICK = 48;
     public static final int IN_MAX_BOUNCES = 52;
-    public static final int IN_BOUNCE_ENERGY_RETAIN = 56;
-    public static final int IN_PERMEATION_ABSORPTION = 60;
-    public static final int IN_MAX_BLOCKS_PERMEATED = 64;
+    public static final int IN_BLOCK_ABSORPTION = 56;
+    public static final int IN_OCCLUSION_VARIATION = 60;
+    public static final int IN_MAX_OCCLUSION = 64;
     public static final int IN_EMA_ALPHA = 68;
     public static final int IN_CACHE_TTL_TICKS = 72;
-    public static final int IN_LOCAL_PROBE_TTL_TICKS = 76;
+    public static final int IN_REVERB_DISTANCE = 76;
     public static final int IN_GLOBAL_REVERB_INTENSITY = 80;
-    public static final int IN_INDOOR_BIAS = 84;
-    public static final int IN_OUTDOOR_BIAS = 88;
-    public static final int IN_AIR_ABSORPTION_RATE = 92;
+    public static final int IN_REVERB_ATTENUATION_DIST = 84;
+    public static final int IN_UNDERWATER_FILTER = 88;
+    public static final int IN_NON_FULL_OCCLUSION_FACTOR = 92;
     public static final int IN_SOUND_SPEED = 96;
     public static final int IN_RT60_SABINE_CONSTANT = 100;
-    public static final int IN_MAX_OVERALL_GAIN = 104;
-    public static final int IN_SEND_FILTER_HF_REDUCTION = 108;
+    public static final int IN_SOURCE_RAYS = 104;
+    public static final int IN_SOURCE_BOUNCES = 108;
     public static final int IN_RNG_SEED = 112;
     public static final int IN_DIRECTION_SLERP_RATE = 120;
     public static final int IN_RESERVED_FLAGS = 124;
@@ -66,6 +66,9 @@ public final class AcousticProtocol {
     // FrameIn reserved_flags bits
     public static final int ENGINE_FLAG_DISABLE_AMORTIZATION = 1;
     public static final int ENGINE_FLAG_DISABLE_CACHE = 1 << 1;
+    public static final int ENGINE_FLAG_STRICT_OCCLUSION = 1 << 2;
+    public static final int ENGINE_FLAG_DISABLE_DIRECTION_EVAL = 1 << 3;
+    public static final int ENGINE_FLAG_SKIP_LISTENER_PASS = 1 << 4;
 
     // SourceIn field offsets (relative to record start)
     public static final int SRC_IN_ID = 0;       // u64
@@ -79,6 +82,9 @@ public final class AcousticProtocol {
     public static final int SRC_FLAG_SKIP_LOCAL_PROBE = 1;
     public static final int SRC_FLAG_VOICECHAT = 1 << 1;
     public static final int SRC_FLAG_FORCE_REFRESH = 1 << 2;
+    public static final int SRC_FLAG_BLOCK_SOUND = 1 << 3;
+    public static final int SRC_FLAG_NO_REDIRECT = 1 << 4;
+    public static final int SRC_FLAG_REDIRECT_NON_OCCLUDED = 1 << 5;
 
     // FrameOut header offsets
     public static final int OUT_ABI_VERSION = 0;
@@ -114,16 +120,27 @@ public final class AcousticProtocol {
     public static final int OUT_AVG_ABSORPTION = 120;
     public static final int OUT_LISTENER_ENCLOSURE = 124;
 
-    // SourceOut field offsets (relative to record start)
+    // SourceOut field offsets (relative to record start, 72 bytes, 8-byte aligned)
     public static final int SRC_OUT_ID = 0;               // u64
     public static final int SRC_OUT_DIRECT_GAIN = 8;      // f32
     public static final int SRC_OUT_DIRECT_GAIN_HF = 12;  // f32
-    public static final int SRC_OUT_REVERB_SEND_GAIN = 16;// f32
-    public static final int SRC_OUT_REVERB_SEND_HF = 20;  // f32
-    public static final int SRC_OUT_VIRTUAL_X = 24;       // f32
-    public static final int SRC_OUT_VIRTUAL_Y = 28;       // f32
-    public static final int SRC_OUT_VIRTUAL_Z = 32;       // f32
-    public static final int SRC_OUT_LOCAL_ENCLOSURE = 36; // f32
+    public static final int SRC_OUT_SEND_GAIN_0 = 16;     // f32
+    public static final int SRC_OUT_SEND_GAIN_1 = 20;     // f32
+    public static final int SRC_OUT_SEND_GAIN_2 = 24;     // f32
+    public static final int SRC_OUT_SEND_GAIN_3 = 28;     // f32
+    public static final int SRC_OUT_SEND_CUTOFF_0 = 32;   // f32
+    public static final int SRC_OUT_SEND_CUTOFF_1 = 36;   // f32
+    public static final int SRC_OUT_SEND_CUTOFF_2 = 40;   // f32
+    public static final int SRC_OUT_SEND_CUTOFF_3 = 44;   // f32
+    public static final int SRC_OUT_VIRTUAL_X = 48;       // f32
+    public static final int SRC_OUT_VIRTUAL_Y = 52;       // f32
+    public static final int SRC_OUT_VIRTUAL_Z = 56;       // f32
+    public static final int SRC_OUT_OCCLUSION = 60;       // f32
+    public static final int SRC_OUT_SHARED_AIRSPACE = 64; // f32
+    public static final int SRC_OUT_FLAGS = 68;           // u32
+
+    public static final int SRC_OUT_FLAG_REDIRECTED = 1;
+    public static final int SRC_OUT_FLAG_UNDERWATER = 1 << 1;
 
     // Status codes
     public static final int STATUS_OK = 0;

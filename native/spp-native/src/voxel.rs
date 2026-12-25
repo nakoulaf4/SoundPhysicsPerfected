@@ -129,20 +129,20 @@ impl Default for MaterialLut {
     fn default() -> Self {
         Self {
             absorption_broadband: [
-                0.00, 0.22, 0.45, 0.85, 2.40, 0.75, 0.95, 1.10,
-                1.35, 1.55, 1.85, 2.80, 0.18, 0.35, 1.30, 3.50,
+                0.00, 0.15, 0.10, 0.10, 1.50, 1.00, 1.00, 1.00,
+                1.00, 1.05, 1.00, 1.35, 0.25, 0.75, 0.85, 2.00,
             ],
             absorption_hf: [
-                0.00, 0.45, 0.75, 1.65, 4.20, 1.35, 1.60, 1.80,
-                2.30, 2.60, 3.10, 4.60, 0.55, 0.85, 2.40, 5.50,
+                0.00, 0.35, 0.25, 0.35, 2.60, 1.40, 1.45, 1.50,
+                1.70, 1.80, 1.85, 2.40, 0.65, 1.15, 1.60, 3.20,
             ],
             reflectivity_broadband: [
-                0.00, 0.20, 0.82, 0.18, 0.10, 0.65, 0.40, 0.72,
-                0.88, 0.90, 0.95, 0.92, 0.35, 0.30, 0.22, 0.05,
+                0.00, 0.10, 0.75, 0.15, 0.10, 0.40, 0.30, 1.10,
+                1.50, 1.50, 1.25, 1.50, 0.30, 0.25, 0.15, 0.05,
             ],
             reflectivity_hf: [
-                0.00, 0.15, 0.88, 0.10, 0.05, 0.55, 0.30, 0.65,
-                0.82, 0.86, 0.94, 0.88, 0.25, 0.20, 0.12, 0.03,
+                0.00, 0.08, 0.80, 0.10, 0.05, 0.35, 0.22, 0.95,
+                1.35, 1.40, 1.25, 1.40, 0.20, 0.18, 0.10, 0.03,
             ],
         }
     }
@@ -161,8 +161,8 @@ impl MaterialLut {
             let rhf = read_f32_le(bytes, 192 + i * 4);
             lut.absorption_broadband[i] = sanitize_non_neg(bb, lut.absorption_broadband[i], 20.0);
             lut.absorption_hf[i] = sanitize_non_neg(hf, lut.absorption_hf[i], 30.0);
-            lut.reflectivity_broadband[i] = sanitize_non_neg(rbb, lut.reflectivity_broadband[i], 1.0);
-            lut.reflectivity_hf[i] = sanitize_non_neg(rhf, lut.reflectivity_hf[i], 1.0);
+            lut.reflectivity_broadband[i] = sanitize_non_neg(rbb, lut.reflectivity_broadband[i], 4.0);
+            lut.reflectivity_hf[i] = sanitize_non_neg(rhf, lut.reflectivity_hf[i], 4.0);
         }
         Some(lut)
     }

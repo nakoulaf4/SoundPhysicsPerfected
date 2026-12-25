@@ -5,9 +5,11 @@
 	"refmap": "unbound_sound_physics.refmap.json",
 	"client": [
 		"BlockStateBaseMixin",
+		"ChannelMixin",
 		"ClientCommandInterceptMixin",
 		"ClientLevelAcousticMixin",
 		"DebugScreenOverlayMixin",
+		"LibraryMixin",
 		"SoundSystemMixin",
 		"SourceAccessor",
 		"SourceManagerAccessor"

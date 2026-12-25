@@ -44,16 +44,24 @@ public final class AcousticFrameSnapshot {
     public float avgAbsorption = 0.2f;
     public float listenerEnclosure = 0.0f;
 
-    // Dense per-source output arrays (preallocated for MAX_SOURCES = 512)
+    // Dense per-source output arrays (preallocated for MAX_SOURCES = 512, ABI v2)
     public final long[] sourceIds = new long[AcousticProtocol.MAX_SOURCES];
     public final float[] directGain = new float[AcousticProtocol.MAX_SOURCES];
     public final float[] directGainHf = new float[AcousticProtocol.MAX_SOURCES];
-    public final float[] reverbSendGain = new float[AcousticProtocol.MAX_SOURCES];
-    public final float[] reverbSendGainHf = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendGain0 = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendGain1 = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendGain2 = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendGain3 = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendCutoff0 = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendCutoff1 = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendCutoff2 = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sendCutoff3 = new float[AcousticProtocol.MAX_SOURCES];
     public final float[] virtualX = new float[AcousticProtocol.MAX_SOURCES];
     public final float[] virtualY = new float[AcousticProtocol.MAX_SOURCES];
     public final float[] virtualZ = new float[AcousticProtocol.MAX_SOURCES];
-    public final float[] localEnclosure = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] occlusion = new float[AcousticProtocol.MAX_SOURCES];
+    public final float[] sharedAirspace = new float[AcousticProtocol.MAX_SOURCES];
+    public final int[] flagsOut = new int[AcousticProtocol.MAX_SOURCES];
 
     public void readFrom(ByteBuffer out, long tickIndex, String backendName) {
         this.tickIndex = tickIndex;
@@ -97,12 +105,20 @@ public final class AcousticFrameSnapshot {
             sourceIds[i] = out.getLong(base + AcousticProtocol.SRC_OUT_ID);
             directGain[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_DIRECT_GAIN);
             directGainHf[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_DIRECT_GAIN_HF);
-            reverbSendGain[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_REVERB_SEND_GAIN);
-            reverbSendGainHf[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_REVERB_SEND_HF);
+            sendGain0[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_GAIN_0);
+            sendGain1[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_GAIN_1);
+            sendGain2[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_GAIN_2);
+            sendGain3[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_GAIN_3);
+            sendCutoff0[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_CUTOFF_0);
+            sendCutoff1[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_CUTOFF_1);
+            sendCutoff2[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_CUTOFF_2);
+            sendCutoff3[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SEND_CUTOFF_3);
             virtualX[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_VIRTUAL_X);
             virtualY[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_VIRTUAL_Y);
             virtualZ[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_VIRTUAL_Z);
-            localEnclosure[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_LOCAL_ENCLOSURE);
+            occlusion[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_OCCLUSION);
+            sharedAirspace[i] = out.getFloat(base + AcousticProtocol.SRC_OUT_SHARED_AIRSPACE);
+            flagsOut[i] = out.getInt(base + AcousticProtocol.SRC_OUT_FLAGS);
         }
         this.valid = (statusCode == AcousticProtocol.STATUS_OK);
     }
