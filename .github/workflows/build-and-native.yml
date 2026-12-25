@@ -174,19 +174,13 @@ jobs:
           done
           ls -lh dist-jars/
 
-      - name: Verify bundled natives inside every release JAR
+      - name: Package universal multi-loader JARs and verify bundled natives
         run: |
-          count=0
-          for jar in dist-jars/*.jar; do
-            echo "Checking $jar"
-            jar tf "$jar" | grep -E "natives/(windows-x86_64/spp_native\.dll|linux-x86_64/libspp_native\.so|linux-aarch64/libspp_native\.so|macos-aarch64/libspp_native\.dylib|macos-x86_64/libspp_native\.dylib)" | wc -l | grep -qx 5
-            count=$((count + 1))
-          done
-          echo "Verified $count multi-OS release JARs"
-          test "$count" -eq 10
+          python3 scripts/package_universal.py --versions-dir versions --out-dir dist-universal --verify-natives --expected-count 5
+          ls -lh dist-universal/
 
-      - name: Upload release JARs
+      - name: Upload universal release JARs
         uses: actions/upload-artifact@v4
         with:
-          name: unbound-sound-physics-jars
-          path: dist-jars/*.jar
+          name: unbound-sound-physics-universal-jars
+          path: dist-universal/*.jar
