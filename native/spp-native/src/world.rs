@@ -1,4 +1,5 @@
-//! 16x16x16 (4096 slots, 256x256x256 blocks) sliding toroidal 3D acoustic section grid.
+//! 16x32x16 (8192 slots, 256x512x256 blocks) sliding toroidal 3D acoustic section grid.
+//! Covers all 24 Overworld vertical sections (sy = -4..+19, y = -64..+319) with zero vertical wraparound.
 //! O(1) bitmask slot addressing with coordinate tag verification and zero allocations on lookup.
 
 use crate::protocol::{
@@ -7,9 +8,11 @@ use crate::protocol::{
 };
 use crate::voxel::{is_non_air, macro_bit_index, voxel_index, AIR, SECTION_VOXEL_COUNT};
 
-pub const GRID_DIM: usize = 16;
-pub const GRID_MASK: i32 = 15;
-pub const TOTAL_SLOTS: usize = GRID_DIM * GRID_DIM * GRID_DIM;
+pub const GRID_DIM_XZ: usize = 16;
+pub const GRID_MASK_XZ: i32 = 15;
+pub const GRID_DIM_Y: usize = 32;
+pub const GRID_MASK_Y: i32 = 31;
+pub const TOTAL_SLOTS: usize = GRID_DIM_XZ * GRID_DIM_Y * GRID_DIM_XZ;
 
 #[derive(Default)]
 pub struct SectionSlot {
@@ -170,9 +173,9 @@ impl ToroidalGrid {
 
     #[inline(always)]
     pub const fn slot_index(sx: i32, sy: i32, sz: i32) -> usize {
-        (((sy & GRID_MASK) as usize) << 8)
-            | (((sz & GRID_MASK) as usize) << 4)
-            | ((sx & GRID_MASK) as usize)
+        (((sy & GRID_MASK_Y) as usize) << 8)
+            | (((sz & GRID_MASK_XZ) as usize) << 4)
+            | ((sx & GRID_MASK_XZ) as usize)
     }
 
     #[inline(always)]

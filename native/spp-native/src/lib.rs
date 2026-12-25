@@ -26,9 +26,9 @@ mod tests {
     };
     use crate::simd_rays::{trace_permeation_batch4, trace_permeation_batch8};
     use crate::voxel::{
-        compute_macro_mask, pack_voxel, voxel_index, MaterialLut, MAT_STONE, MAT_WOOL,
-        SECTION_VOXEL_COUNT, SHAPE_BOTTOM_SLAB, SHAPE_FULL_CUBE, SHAPE_PARTIAL, SHAPE_THIN_PANE,
-        SHAPE_TOP_SLAB,
+        compute_macro_mask, macro_bit_index, pack_voxel, voxel_index, MaterialLut, AIR, MAT_STONE,
+        MAT_WOOL, SECTION_VOXEL_COUNT, SHAPE_BOTTOM_SLAB, SHAPE_FULL_CUBE, SHAPE_PARTIAL,
+        SHAPE_THIN_PANE, SHAPE_TOP_SLAB,
     };
 
     fn stone_cube() -> u16 {
@@ -424,5 +424,60 @@ mod tests {
                 assert!(val.is_finite(), "non-finite output at source {i} field {f}: {val}");
             }
         }
+    }
+
+    #[test]
+    fn test_overworld_24_sections_no_vertical_eviction() {
+        let mut world = AcousticWorld::new(MaterialLut::default());
+        let stone = stone_cube();
+
+        // Build a closed 12x8x12 stone room with a 2-block dividing wall in section sy=-2 (y=-32..-17)
+        // AND a stone room in sy=0 (y=0..15), then upload all 24 Overworld vertical sections sy=-4..+19
+        // in ascending order (mirroring LevelChunk upload where sky sections sy=12..19 follow terrain).
+        let mut cave_voxels = [AIR; SECTION_VOXEL_COUNT];
+        let mut cave_mask = 0u64;
+        for y in 2..=10 {
+            for z in 2..=13 {
+                for x in 2..=13 {
+                    let is_shell = x == 2 || x == 13 || y == 2 || y == 10 || z == 2 || z == 13;
+                    let is_divider = (x == 7 || x == 8) && y > 2 && y < 10 && z > 2 && z < 13;
+                    if is_shell || is_divider {
+                        cave_voxels[voxel_index(x, y, z)] = stone;
+                        cave_mask |= 1u64 << macro_bit_index(x, y, z);
+                    }
+                }
+            }
+        }
+
+        for sy in -4..=19 {
+            if sy == -2 || sy == 0 {
+                world.grid.upload_section_slice(0, sy, 0, cave_mask, Some(&cave_voxels));
+            } else {
+                world.grid.upload_section_slice(0, sy, 0, 0, None);
+            }
+        }
+
+        // Verify terrain at both sy=-2 (y=-26) and sy=0 (y=6) survived sky upload at sy=12..19
+        assert_eq!(world.grid.get_voxel(7, -26, 7), stone);
+        assert_eq!(world.grid.get_voxel(7, 6, 7), stone);
+
+        // 1. Deepslate Trial Chamber / cave (sy = -2, y = -26): source behind 2-block stone divider
+        let srcs_deep = [(501u64, 10.5, -26.5, 7.5, 64.0)];
+        let fin_deep = make_frame_in(1, 4.5, -26.5, 7.5, &srcs_deep, ENGINE_FLAG_DISABLE_AMORTIZATION);
+        let mut fout = vec![0u8; FRAME_OUT_HEADER_BYTES + SOURCE_OUT_STRIDE];
+        assert_eq!(world.tick_frame(&fin_deep, &mut fout), STATUS_OK);
+        let off = FRAME_OUT_HEADER_BYTES;
+        let dg_deep = r_f32(&fout, off + 8);
+        let cut_deep = r_f32(&fout, off + 12);
+        let occ_deep = r_f32(&fout, off + 60);
+        assert!(occ_deep > 0.75, "expected strong occlusion at sy=-2, got {occ_deep}");
+        assert!(dg_deep < 0.6 && cut_deep < 0.35, "expected muffled sound at sy=-2, got dg={dg_deep}, cut={cut_deep}");
+
+        // 2. Surface stone room (sy = 0, y = 6): source in same chamber -> strong 4-bus reverb
+        let srcs_surf = [(502u64, 5.5, 6.5, 9.5, 64.0)];
+        let fin_surf = make_frame_in(2, 4.5, 6.5, 5.5, &srcs_surf, ENGINE_FLAG_DISABLE_AMORTIZATION);
+        assert_eq!(world.tick_frame(&fin_surf, &mut fout), STATUS_OK);
+        let rev_sum = r_f32(&fout, off + 16) + r_f32(&fout, off + 20) + r_f32(&fout, off + 24) + r_f32(&fout, off + 28);
+        assert!(rev_sum > 0.4, "expected strong 4-bus reverb at sy=0 after full 24-section upload, got {rev_sum}");
     }
 }

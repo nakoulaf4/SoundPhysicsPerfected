@@ -3,13 +3,16 @@ package com.redsmods.sound_physics_perfected.acoustic.core;
 import java.nio.ByteBuffer;
 
 /**
- * 16x16x16 (4096 slots, 256x256x256 blocks) sliding toroidal 3D section grid.
+ * 16x32x16 (8192 slots, 256x512x256 blocks) sliding toroidal 3D section grid.
+ * Covers all 24 Overworld vertical sections (sy = -4..+19, y = -64..+319) with zero vertical wraparound.
  * O(1) bitmask slot indexing with coordinate tag verification and zero hot-loop allocations.
  */
 public final class ToroidalSectionGrid {
-    public static final int GRID_DIM = 16;
-    public static final int GRID_MASK = GRID_DIM - 1;
-    public static final int TOTAL_SLOTS = GRID_DIM * GRID_DIM * GRID_DIM; // 4096
+    public static final int GRID_DIM_XZ = 16;
+    public static final int GRID_MASK_XZ = GRID_DIM_XZ - 1;
+    public static final int GRID_DIM_Y = 32;
+    public static final int GRID_MASK_Y = GRID_DIM_Y - 1;
+    public static final int TOTAL_SLOTS = GRID_DIM_XZ * GRID_DIM_Y * GRID_DIM_XZ; // 8192
 
     private final AcousticSection[] slots = new AcousticSection[TOTAL_SLOTS];
     private int loadedSections = 0;
@@ -22,7 +25,7 @@ public final class ToroidalSectionGrid {
     }
 
     public static int slotIndex(int sx, int sy, int sz) {
-        return ((sy & GRID_MASK) << 8) | ((sz & GRID_MASK) << 4) | (sx & GRID_MASK);
+        return ((sy & GRID_MASK_Y) << 8) | ((sz & GRID_MASK_XZ) << 4) | (sx & GRID_MASK_XZ);
     }
 
     public AcousticSection getSection(int sx, int sy, int sz) {

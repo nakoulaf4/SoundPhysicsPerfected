@@ -279,7 +279,86 @@ public final class ParityAndZeroAllocTest {
         }
         verifyScene("6. 64-Mob Farm 4x4 Pen", s6, 0.5f, 2.62f, 0.5f, farm);
 
+        verifyOverworld24Sections();
         verifyZeroAllocations();
         System.out.println("ALL GOLDEN PARITY & ZERO-ALLOCATION TESTS PASSED!");
+    }
+
+    private static void verifyOverworld24Sections() {
+        try (AcousticEngine rust = new NativeAcousticEngine();
+             AcousticEngine java = new JavaAcousticEngine()) {
+            // Upload all 24 Overworld vertical sections (sy = -4..+19) in ascending order via batch API,
+            // placing stone rooms + divider walls in sy = -2 (deepslate cave) and sy = 0 (surface) followed
+            // by empty sky sections sy = 12..19. Guards against vertical toroidal wraparound eviction.
+            ByteBuffer batch = AcousticProtocol.allocateDirectLE(24 * AcousticProtocol.SECTION_BATCH_STRIDE);
+            short[] room = new short[AcousticVoxel.SECTION_VOXEL_COUNT];
+            long roomMask = 0L;
+            for (int y = 2; y <= 10; y++) {
+                for (int z = 2; z <= 13; z++) {
+                    for (int x = 2; x <= 13; x++) {
+                        boolean shell = x == 2 || x == 13 || y == 2 || y == 10 || z == 2 || z == 13;
+                        boolean divider = (x == 7 || x == 8) && y > 2 && y < 10 && z > 2 && z < 13;
+                        if (shell || divider) {
+                            int idx = AcousticVoxel.voxelIndex(x, y, z);
+                            room[idx] = STONE;
+                            roomMask |= 1L << AcousticVoxel.macroBitIndex(x, y, z);
+                        }
+                    }
+                }
+            }
+
+            for (int i = 0; i < 24; i++) {
+                int sy = -4 + i;
+                int base = i * AcousticProtocol.SECTION_BATCH_STRIDE;
+                batch.putInt(base, 0);
+                batch.putInt(base + 4, sy);
+                batch.putInt(base + 8, 0);
+                boolean hasRoom = (sy == -2 || sy == 0);
+                batch.putInt(base + 12, hasRoom ? 1 : 0);
+                batch.putLong(base + 16, hasRoom ? roomMask : 0L);
+                if (hasRoom) {
+                    int vBase = base + AcousticProtocol.SECTION_BATCH_HEADER_BYTES;
+                    for (int k = 0; k < AcousticVoxel.SECTION_VOXEL_COUNT; k++) {
+                        batch.putShort(vBase + (k << 1), room[k]);
+                    }
+                }
+            }
+
+            rust.uploadSectionsBatch(24, batch);
+            java.uploadSectionsBatch(24, batch);
+
+            List<Src> srcs = List.of(
+                    new Src(501L, 10.5f, -26.5f, 7.5f, 64f), // occluded behind 2-block wall at sy=-2
+                    new Src(502L, 5.5f, -26.5f, 9.5f, 64f)   // same chamber at sy=-2 (reverb)
+            );
+            ByteBuffer fin = buildFrameIn(1, 4.5f, -26.5f, 7.5f, srcs, 0);
+            ByteBuffer outR = AcousticProtocol.allocateDirectLE(AcousticProtocol.frameOutBytes(srcs.size()));
+            ByteBuffer outJ = AcousticProtocol.allocateDirectLE(AcousticProtocol.frameOutBytes(srcs.size()));
+            rust.tickFrame(fin, outR);
+            java.tickFrame(fin, outJ);
+
+            int b0 = AcousticProtocol.FRAME_OUT_HEADER_BYTES;
+            int b1 = b0 + AcousticProtocol.SOURCE_OUT_STRIDE;
+            float occ = outR.getFloat(b0 + AcousticProtocol.SRC_OUT_OCCLUSION);
+            float rev = outR.getFloat(b1 + AcousticProtocol.SRC_OUT_SEND_GAIN_0)
+                    + outR.getFloat(b1 + AcousticProtocol.SRC_OUT_SEND_GAIN_1)
+                    + outR.getFloat(b1 + AcousticProtocol.SRC_OUT_SEND_GAIN_2)
+                    + outR.getFloat(b1 + AcousticProtocol.SRC_OUT_SEND_GAIN_3);
+            if (occ < 0.75f || rev < 0.4f) {
+                throw new AssertionError("Overworld 24-section vertical eviction regression! occ=" + occ + " revSum=" + rev);
+            }
+            float maxDiff = 0.0f;
+            for (int i = 0; i < srcs.size(); i++) {
+                int base = AcousticProtocol.FRAME_OUT_HEADER_BYTES + i * AcousticProtocol.SOURCE_OUT_STRIDE;
+                for (int f = 8; f < 68; f += 4) {
+                    maxDiff = Math.max(maxDiff, Math.abs(outR.getFloat(base + f) - outJ.getFloat(base + f)));
+                }
+            }
+            System.out.printf(Locale.ROOT, "  [%-28s] maxAbsDiff = %.2e  (occ=%.2f, revSum=%.2f)%n",
+                    "7. Overworld 24-Sec Cave", maxDiff, occ, rev);
+            if (maxDiff > TOLERANCE) {
+                throw new AssertionError("Overworld 24-section parity exceeded " + TOLERANCE + ": " + maxDiff);
+            }
+        }
     }
 }
