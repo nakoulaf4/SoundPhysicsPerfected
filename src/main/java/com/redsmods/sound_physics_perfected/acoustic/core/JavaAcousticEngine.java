@@ -83,6 +83,7 @@ public final class JavaAcousticEngine implements AcousticEngine {
     // Scratch DDA result registers (0 allocations)
     private boolean hitFound;
     private float hitDist, hitX, hitY, hitZ, hitNx, hitNy, hitNz, hitReflBb;
+    private int hitVx, hitVy, hitVz;
     private float aabbEnter, aabbExit, aabbNx, aabbNy, aabbNz;
     private float boxExitT, boxExitNx, boxExitNy, boxExitNz;
     private float qmcDirX, qmcDirY, qmcDirZ;
@@ -597,6 +598,10 @@ public final class JavaAcousticEngine implements AcousticEngine {
 
         boolean directLos = (dist <= 1.0e-3f) || hasLineOfSight(sx, sy, sz, lx, ly, lz);
 
+        int srcVx = floorClampedI32(sx);
+        int srcVy = floorClampedI32(sy);
+        int srcVz = floorClampedI32(sz);
+
         if (numRays > 0) {
             float rcpTotalRays = 1.0f / (numRays * (float) rayBounces);
             float maxAirspaceLen = maxRayDist * 2.0f;
@@ -610,12 +615,13 @@ public final class JavaAcousticEngine implements AcousticEngine {
                 float rdy = cosLat * (float) Math.sin(lon);
                 float rdz = (float) Math.sin(lat);
 
-                traceFirstHit(sx, sy, sz, rdx, rdy, rdz, maxRayDist);
+                traceFirstHitIgnoring(sx, sy, sz, rdx, rdy, rdz, maxRayDist, true, srcVx, srcVy, srcVz);
                 if (!hitFound) {
                     continue;
                 }
 
                 float lastHx = hitX, lastHy = hitY, lastHz = hitZ;
+                int lastVx = hitVx, lastVy = hitVy, lastVz = hitVz;
                 float lastNx = hitNx, lastNy = hitNy, lastNz = hitNz;
                 float lastRefl = hitReflBb;
                 float totalRayDist = hitDist;
@@ -649,7 +655,7 @@ public final class JavaAcousticEngine implements AcousticEngine {
                     float oy = lastHy + lastNy * 0.002f;
                     float oz = lastHz + lastNz * 0.002f;
 
-                    traceFirstHit(ox, oy, oz, ndx, ndy, ndz, maxRayDist);
+                    traceFirstHitIgnoring(ox, oy, oz, ndx, ndy, ndz, maxRayDist, true, lastVx, lastVy, lastVz);
                     float blockRefl = lastRefl;
                     float energyTowardsPlayer = 0.25f * (blockRefl * 0.75f + 0.25f);
 
@@ -661,6 +667,7 @@ public final class JavaAcousticEngine implements AcousticEngine {
                         totalRayDist += hitDist;
 
                         lastHx = hitX; lastHy = hitY; lastHz = hitZ;
+                        lastVx = hitVx; lastVy = hitVy; lastVz = hitVz;
                         lastNx = hitNx; lastNy = hitNy; lastNz = hitNz;
                         lastRefl = hitReflBb;
                         rdx = ndx; rdy = ndy; rdz = ndz;
@@ -1259,9 +1266,15 @@ public final class JavaAcousticEngine implements AcousticEngine {
     }
 
     private void traceFirstHit(float ox, float oy, float oz, float dx, float dy, float dz, float maxDist) {
+        traceFirstHitIgnoring(ox, oy, oz, dx, dy, dz, maxDist, false, 0, 0, 0);
+    }
+
+    private void traceFirstHitIgnoring(float ox, float oy, float oz, float dx, float dy, float dz, float maxDist,
+                                       boolean hasIgnore, int ignoreVx, int ignoreVy, int ignoreVz) {
         hitFound = false;
         hitDist = maxDist;
         hitX = ox + dx * maxDist; hitY = oy + dy * maxDist; hitZ = oz + dz * maxDist;
+        hitVx = 0; hitVy = 0; hitVz = 0;
         hitNx = 0.0f; hitNy = 0.0f; hitNz = 0.0f; hitReflBb = 0.0f;
         if (!(Float.isFinite(maxDist) && maxDist > 1.0e-4f)) return;
 
@@ -1316,7 +1329,9 @@ public final class JavaAcousticEngine implements AcousticEngine {
             float tNext = Math.min(tx, Math.min(ty, tz));
             float tSegEnd = Math.min(tNext, maxDist);
 
-            short packed = section.getVoxelUnchecked(lx, ly, lz);
+            short packed = (hasIgnore && vx == ignoreVx && vy == ignoreVy && vz == ignoreVz)
+                    ? 0
+                    : section.getVoxelUnchecked(lx, ly, lz);
             if (packed != 0 && AcousticVoxel.isReflective(packed)) {
                 int sc = AcousticVoxel.shapeClass(packed);
                 int rIdx = AcousticVoxel.reflectivityIdx(packed);
@@ -1325,6 +1340,7 @@ public final class JavaAcousticEngine implements AcousticEngine {
                             fx, fx + 1.0f, fy, fy + 0.5f, fz, fz + 1.0f, t, tSegEnd)) {
                         hitFound = true; hitDist = aabbEnter;
                         hitX = ox + dx * aabbEnter; hitY = oy + dy * aabbEnter; hitZ = oz + dz * aabbEnter;
+                        hitVx = vx; hitVy = vy; hitVz = vz;
                         boolean zeroN = (aabbNx == 0.0f && aabbNy == 0.0f && aabbNz == 0.0f);
                         hitNx = zeroN ? entryNx : aabbNx; hitNy = zeroN ? entryNy : aabbNy; hitNz = zeroN ? entryNz : aabbNz;
                         hitReflBb = reflBb[rIdx];
@@ -1335,6 +1351,7 @@ public final class JavaAcousticEngine implements AcousticEngine {
                             fx, fx + 1.0f, fy + 0.5f, fy + 1.0f, fz, fz + 1.0f, t, tSegEnd)) {
                         hitFound = true; hitDist = aabbEnter;
                         hitX = ox + dx * aabbEnter; hitY = oy + dy * aabbEnter; hitZ = oz + dz * aabbEnter;
+                        hitVx = vx; hitVy = vy; hitVz = vz;
                         boolean zeroN = (aabbNx == 0.0f && aabbNy == 0.0f && aabbNz == 0.0f);
                         hitNx = zeroN ? entryNx : aabbNx; hitNy = zeroN ? entryNy : aabbNy; hitNz = zeroN ? entryNz : aabbNz;
                         hitReflBb = reflBb[rIdx];
@@ -1343,6 +1360,7 @@ public final class JavaAcousticEngine implements AcousticEngine {
                 } else if (sc != AcousticVoxel.SHAPE_FLUID) {
                     hitFound = true; hitDist = t;
                     hitX = ox + dx * t; hitY = oy + dy * t; hitZ = oz + dz * t;
+                    hitVx = vx; hitVy = vy; hitVz = vz;
                     hitNx = entryNx; hitNy = entryNy; hitNz = entryNz;
                     hitReflBb = reflBb[rIdx];
                     return;

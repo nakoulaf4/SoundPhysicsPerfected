@@ -29,6 +29,9 @@ pub struct RayHit {
     pub hit_x: f32,
     pub hit_y: f32,
     pub hit_z: f32,
+    pub hit_vx: i32,
+    pub hit_vy: i32,
+    pub hit_vz: i32,
     pub normal_x: f32,
     pub normal_y: f32,
     pub normal_z: f32,
@@ -430,6 +433,27 @@ pub fn trace_first_hit(
     dz: f32,
     max_dist: f32,
 ) -> RayHit {
+    trace_first_hit_ignoring(grid, lut, ox, oy, oz, dx, dy, dz, max_dist, false, 0, 0, 0)
+}
+
+/// Analytic 2-level hierarchical DDA finding the first reflective/solid surface hit while
+/// optionally skipping one voxel `(ignore_vx, ignore_vy, ignore_vz)` (sound origin block or last bounce block).
+#[allow(clippy::too_many_arguments)]
+pub fn trace_first_hit_ignoring(
+    grid: &ToroidalGrid,
+    lut: &MaterialLut,
+    ox: f32,
+    oy: f32,
+    oz: f32,
+    dx: f32,
+    dy: f32,
+    dz: f32,
+    max_dist: f32,
+    has_ignore: bool,
+    ignore_vx: i32,
+    ignore_vy: i32,
+    ignore_vz: i32,
+) -> RayHit {
     if !(ox.is_finite() && oy.is_finite() && oz.is_finite()
         && dx.is_finite() && dy.is_finite() && dz.is_finite()
         && max_dist.is_finite() && max_dist > 1.0e-5)
@@ -564,7 +588,11 @@ pub fn trace_first_hit(
         let t_next = tx.min(ty).min(tz);
         let t_seg_end = t_next.min(max_dist);
 
-        let packed = section.get_voxel_unchecked(lx, ly, lz);
+        let packed = if has_ignore && vx == ignore_vx && vy == ignore_vy && vz == ignore_vz {
+            0
+        } else {
+            section.get_voxel_unchecked(lx, ly, lz)
+        };
         if packed != 0 && is_reflective(packed) {
             let sc = shape_class(packed);
             let a_idx = absorption_idx(packed);
@@ -588,6 +616,9 @@ pub fn trace_first_hit(
                             hit_x: ox + dx * t_hit,
                             hit_y: oy + dy * t_hit,
                             hit_z: oz + dz * t_hit,
+                            hit_vx: vx,
+                            hit_vy: vy,
+                            hit_vz: vz,
                             normal_x: nx,
                             normal_y: ny,
                             normal_z: nz,
@@ -615,6 +646,9 @@ pub fn trace_first_hit(
                             hit_x: ox + dx * t_hit,
                             hit_y: oy + dy * t_hit,
                             hit_z: oz + dz * t_hit,
+                            hit_vx: vx,
+                            hit_vy: vy,
+                            hit_vz: vz,
                             normal_x: nx,
                             normal_y: ny,
                             normal_z: nz,
@@ -633,6 +667,9 @@ pub fn trace_first_hit(
                         hit_x: ox + dx * t,
                         hit_y: oy + dy * t,
                         hit_z: oz + dz * t,
+                        hit_vx: vx,
+                        hit_vy: vy,
+                        hit_vz: vz,
                         normal_x: entry_nx,
                         normal_y: entry_ny,
                         normal_z: entry_nz,

@@ -111,6 +111,7 @@ public final class AcousticPipeline {
     private final AtomicLong immediateHits = new AtomicLong(0L);
     private final AtomicLong immediateMisses = new AtomicLong(0L);
     private volatile int lastImmediateNanos = 0;
+    private volatile String lastEvalSummary = "none";
 
     // Double-buffered worker input/output
     private final ClientInputFrame[] inputSlots = { new ClientInputFrame(), new ClientInputFrame() };
@@ -288,7 +289,9 @@ public final class AcousticPipeline {
         float sg0 = 0f, sg1 = 0f, sg2 = 0f, sg3 = 0f;
         float sc0 = 1f, sc1 = 1f, sc2 = 1f, sc3 = 1f;
         float vx = sx, vy = sy, vz = sz;
+        float occ = 0f;
         int outFlags = 0;
+        int loadedSec = 0;
 
         synchronized (engineLock) {
             AcousticEngine engine = sharedEngine;
@@ -315,6 +318,7 @@ public final class AcousticPipeline {
                 return;
             }
 
+            loadedSec = immOutBuf.getInt(AcousticProtocol.OUT_LOADED_SECTIONS);
             lastImmediateNanos = immOutBuf.getInt(AcousticProtocol.OUT_LAST_TICK_NANOS);
             immediateCount.incrementAndGet();
             if (immOutBuf.getInt(AcousticProtocol.OUT_CACHE_HITS) > 0) {
@@ -337,9 +341,11 @@ public final class AcousticPipeline {
             vx = immOutBuf.getFloat(base + AcousticProtocol.SRC_OUT_VIRTUAL_X);
             vy = immOutBuf.getFloat(base + AcousticProtocol.SRC_OUT_VIRTUAL_Y);
             vz = immOutBuf.getFloat(base + AcousticProtocol.SRC_OUT_VIRTUAL_Z);
+            occ = immOutBuf.getFloat(base + AcousticProtocol.SRC_OUT_OCCLUSION);
             outFlags = immOutBuf.getInt(base + AcousticProtocol.SRC_OUT_FLAGS);
         }
 
+        fx.ensureReverbParamsSynced();
         if ((outFlags & AcousticProtocol.SRC_OUT_FLAG_REDIRECTED) != 0) {
             fx.setSoundPosition(sourceId, vx, vy, vz);
         }
@@ -353,8 +359,15 @@ public final class AcousticPipeline {
                 cfg.reverb ? sg2 : 0f,
                 cfg.reverb ? sg3 : 0f,
                 sc0, sc1, sc2, sc3,
-                cfg.airAbsorption
+                cfg.airAbsorption > 0.0f ? cfg.airAbsorption : 1.0f
         );
+
+        lastEvalSummary = String.format(Locale.ROOT,
+                "%s sec=%d occ=%.2f dg=%.2f cut=%.2f rev=[%.2f,%.2f,%.2f,%.2f]",
+                idStr.isEmpty() ? ("src#" + sourceId) : idStr, loadedSec, occ, directGain, directCutoff, sg0, sg1, sg2, sg3);
+        if (cfg.debug != com.redsmods.sound_physics_perfected.config.DebugType.OFF) {
+            SoundPhysicsPerfected.DEBUG_LOGGER.info("[USP Sound] {}", lastEvalSummary);
+        }
     }
 
     private static boolean isBlacklisted(String soundName, List<String> blacklist) {
@@ -457,18 +470,15 @@ public final class AcousticPipeline {
         float hitPct = total > 0 ? (100.0f * hits / total) : 100.0f;
         int sends = RaycastingHelper.fxHandler != null ? RaycastingHelper.fxHandler.getMaxAuxSends() : 0;
         return String.format(Locale.ROOT,
-                "Unbound Sound Physics: %s (tier=%d, %d aux buses) | Eval: %.1f us | Sections: %d | Cache: %.1f%% (%d/%d) | RT60: %.2fs | Sky: %.0f%% | MFP: %.1fm",
+                "Unbound Sound Physics: %s (%d aux buses) | Eval: %.1f us | Sections: %d | Cache: %.1f%% (%d/%d) | Last: %s",
                 snap.backendName,
-                snap.simdTier,
                 sends,
                 evalUs,
                 snap.loadedSections,
                 hitPct,
                 hits,
                 total,
-                snap.decayTime,
-                snap.skyRatio * 100.0f,
-                snap.meanFreePath);
+                lastEvalSummary);
     }
 
     public void shutdown() {
@@ -586,20 +596,20 @@ public final class AcousticPipeline {
         dst.putFloat(AcousticProtocol.IN_MAX_RAY_DIST, Math.max(32.0f, cfg.maxRayLength * 16.0f));
         dst.putInt(AcousticProtocol.IN_RAYS_PER_TICK, 16);
         dst.putInt(AcousticProtocol.IN_MAX_BOUNCES, 4);
-        dst.putFloat(AcousticProtocol.IN_BLOCK_ABSORPTION, cfg.blockAbsorption);
-        dst.putFloat(AcousticProtocol.IN_OCCLUSION_VARIATION, cfg.occlusionVariation);
-        dst.putFloat(AcousticProtocol.IN_MAX_OCCLUSION, cfg.maxOcclusion);
+        dst.putFloat(AcousticProtocol.IN_BLOCK_ABSORPTION, cfg.blockAbsorption > 0.0f ? cfg.blockAbsorption : 1.0f);
+        dst.putFloat(AcousticProtocol.IN_OCCLUSION_VARIATION, cfg.occlusionVariation >= 0.0f ? cfg.occlusionVariation : 0.35f);
+        dst.putFloat(AcousticProtocol.IN_MAX_OCCLUSION, cfg.maxOcclusion > 0.0f ? cfg.maxOcclusion : 64.0f);
         dst.putFloat(AcousticProtocol.IN_EMA_ALPHA, 0.25f);
         dst.putFloat(AcousticProtocol.IN_CACHE_TTL_TICKS, 5.0f);
-        dst.putFloat(AcousticProtocol.IN_REVERB_DISTANCE, cfg.reverbDistance);
-        dst.putFloat(AcousticProtocol.IN_GLOBAL_REVERB_INTENSITY, cfg.reverbGain);
-        dst.putFloat(AcousticProtocol.IN_REVERB_ATTENUATION_DIST, cfg.reverbAttenuationDistance);
-        dst.putFloat(AcousticProtocol.IN_UNDERWATER_FILTER, cfg.underwaterFilter);
-        dst.putFloat(AcousticProtocol.IN_NON_FULL_OCCLUSION_FACTOR, cfg.nonFullBlockOcclusionFactor);
-        dst.putFloat(AcousticProtocol.IN_SOUND_SPEED, cfg.soundSpeed);
-        dst.putFloat(AcousticProtocol.IN_RT60_SABINE_CONSTANT, cfg.rt60SabineConstant);
-        dst.putInt(AcousticProtocol.IN_SOURCE_RAYS, cfg.sourceRays);
-        dst.putInt(AcousticProtocol.IN_SOURCE_BOUNCES, cfg.sourceBounces);
+        dst.putFloat(AcousticProtocol.IN_REVERB_DISTANCE, cfg.reverbDistance > 0.0f ? cfg.reverbDistance : 1.5f);
+        dst.putFloat(AcousticProtocol.IN_GLOBAL_REVERB_INTENSITY, cfg.reverbGain > 0.0f ? cfg.reverbGain : 1.0f);
+        dst.putFloat(AcousticProtocol.IN_REVERB_ATTENUATION_DIST, Math.max(0.0f, cfg.reverbAttenuationDistance));
+        dst.putFloat(AcousticProtocol.IN_UNDERWATER_FILTER, cfg.underwaterFilter >= 0.0f ? cfg.underwaterFilter : 0.9f);
+        dst.putFloat(AcousticProtocol.IN_NON_FULL_OCCLUSION_FACTOR, cfg.nonFullBlockOcclusionFactor >= 0.0f ? cfg.nonFullBlockOcclusionFactor : 0.25f);
+        dst.putFloat(AcousticProtocol.IN_SOUND_SPEED, cfg.soundSpeed > 0.0f ? cfg.soundSpeed : 343.0f);
+        dst.putFloat(AcousticProtocol.IN_RT60_SABINE_CONSTANT, cfg.rt60SabineConstant > 0.0f ? cfg.rt60SabineConstant : 0.161f);
+        dst.putInt(AcousticProtocol.IN_SOURCE_RAYS, cfg.sourceRays >= 8 ? cfg.sourceRays : 32);
+        dst.putInt(AcousticProtocol.IN_SOURCE_BOUNCES, cfg.sourceBounces >= 1 ? cfg.sourceBounces : 4);
         dst.putLong(AcousticProtocol.IN_RNG_SEED, 0L);
         dst.putFloat(AcousticProtocol.IN_DIRECTION_SLERP_RATE, slerpRate);
         dst.putInt(AcousticProtocol.IN_RESERVED_FLAGS, reservedFlags);

@@ -25,9 +25,19 @@ public abstract class ClientLevelAcousticMixin {
         ClientWorldBridge.onChunkUnloaded((ClientLevel) (Object) this, chunk);
     }
 
+    @Inject(method = "sendBlockUpdated(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;I)V", at = @At("TAIL"))
+    private void spp$onSendBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags, CallbackInfo ci) {
+        ClientWorldBridge.onBlockUpdated((ClientLevel) (Object) this, pos, newState);
+    }
+
     @Inject(method = "setBlocksDirty(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/state/BlockState;)V", at = @At("TAIL"))
     private void spp$onBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
         ClientWorldBridge.onBlockUpdated((ClientLevel) (Object) this, pos, newState);
+    }
+
+    @Inject(method = "setSectionDirtyWithNeighbors(III)V", at = @At("TAIL"))
+    private void spp$onSectionDirty(int sectionX, int sectionY, int sectionZ, CallbackInfo ci) {
+        ClientWorldBridge.onSectionDirty((ClientLevel) (Object) this, sectionX, sectionY, sectionZ);
     }
 
     //? if >=1.21.6 {

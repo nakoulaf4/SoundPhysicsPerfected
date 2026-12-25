@@ -33,6 +33,9 @@ public class OpenALEffectsHandler {
     private int directFilter = 0;
     private int directBlockFilter = 0;
     private int maxAuxSends = 0;
+    private float lastSyncRevGain = Float.NaN;
+    private float lastSyncRevBright = Float.NaN;
+    private float lastSyncAtten = Float.NaN;
     public volatile boolean efxInitialized = false;
 
     public int getDirectBlockFilter() {
@@ -131,13 +134,30 @@ public class OpenALEffectsHandler {
     }
 
     /**
+     * Cheaply checks if reverb bus config sliders changed and updates the 4 OpenAL EFX effects on demand.
+     */
+    public void ensureReverbParamsSynced() {
+        if (!efxInitialized) return;
+        Config cfg = Config.getInstance();
+        float revGain = cfg != null ? clamp(cfg.reverbGain > 0.0f ? cfg.reverbGain : 1.0f, 0.1f, 3.0f) : 1.0f;
+        float revBright = cfg != null ? clamp(cfg.reverbBrightness > 0.0f ? cfg.reverbBrightness : 1.0f, 0.1f, 2.0f) : 1.0f;
+        float atten = cfg != null ? clamp(cfg.attenuationFactor > 0.0f ? cfg.attenuationFactor : 1.0f, 0.1f, 2.0f) : 1.0f;
+        if (revGain != lastSyncRevGain || revBright != lastSyncRevBright || atten != lastSyncAtten) {
+            syncFourBusReverbParams();
+        }
+    }
+
+    /**
      * Synchronizes the 4 multi-decay EAXReverb buses with current config (reverbGain, reverbBrightness, attenuationFactor).
      */
     public void syncFourBusReverbParams() {
         Config cfg = Config.getInstance();
-        float revGain = cfg != null ? clamp(cfg.reverbGain, 0.1f, 3.0f) : 1.0f;
-        float revBright = cfg != null ? clamp(cfg.reverbBrightness, 0.1f, 2.0f) : 1.0f;
-        float atten = cfg != null ? clamp(cfg.attenuationFactor, 0.1f, 2.0f) : 1.0f;
+        float revGain = cfg != null ? clamp(cfg.reverbGain > 0.0f ? cfg.reverbGain : 1.0f, 0.1f, 3.0f) : 1.0f;
+        float revBright = cfg != null ? clamp(cfg.reverbBrightness > 0.0f ? cfg.reverbBrightness : 1.0f, 0.1f, 2.0f) : 1.0f;
+        float atten = cfg != null ? clamp(cfg.attenuationFactor > 0.0f ? cfg.attenuationFactor : 1.0f, 0.1f, 2.0f) : 1.0f;
+        lastSyncRevGain = revGain;
+        lastSyncRevBright = revBright;
+        lastSyncAtten = atten;
         float globalMult = 0.7f * revGain * 0.85f;
 
         // Bus 0: 0.15s tight early reflections
@@ -222,6 +242,10 @@ public class OpenALEffectsHandler {
             }
 
             AL11.alSourcef(sourceId, EXTEfx.AL_AIR_ABSORPTION_FACTOR, clamp(airAbsorption, 0.0f, 10.0f));
+            Config dbgCfg = Config.getInstance();
+            if (dbgCfg != null && dbgCfg.debug != com.redsmods.sound_physics_perfected.config.DebugType.OFF) {
+                logALError("applyFullEnvironment(src=" + sourceId + ")");
+            }
         } catch (Throwable ignored) {
         }
     }

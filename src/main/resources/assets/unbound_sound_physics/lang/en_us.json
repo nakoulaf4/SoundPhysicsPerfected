@@ -238,7 +238,32 @@
       "dopplerSmoothingMs": "Velocity Smoothing",
       "dopplerSmoothingMs.description": "Velocity smoothing time, don't set too high or you'll notice lag",
       "dopplerDebug": "Doppler Debug",
-      "dopplerDebug.description": "Shows debug information about Doppler calculations"
+      "dopplerDebug.description": "Shows debug information about Doppler calculations",
+
+      "reverbGain": "Reverb Gain",
+      "reverbGain.description": "Overall volume multiplier for all 4 EFX reverb buses",
+      "reverbBrightness": "Reverb Brightness",
+      "reverbBrightness.description": "High-frequency brightness of reverberation",
+      "reverbDistance": "Reverb Distance",
+      "reverbDistance.description": "Distance multiplier for reverb audibility",
+      "blockAbsorption": "Block Absorption",
+      "blockAbsorption.description": "How strongly solid blocks muffle sound passing through walls",
+      "occlusionVariation": "Occlusion Variation",
+      "occlusionVariation.description": "Corner ray spread for 9-ray occlusion sampling",
+      "airAbsorption": "Air Absorption",
+      "airAbsorption.description": "High-frequency attenuation over distance in open air",
+      "underwaterFilter": "Underwater Filter",
+      "underwaterFilter.description": "Lowpass muffling strength when listener or source is underwater",
+      "attenuationFactor": "Attenuation Factor",
+      "attenuationFactor.description": "Distance falloff scaling (1.0 = physically accurate)",
+      "sourceRays": "Source Ray Count",
+      "sourceRays.description": "Fibonacci rays traced per sound source for 4-band reverb",
+      "sourceBounces": "Source Ray Bounces",
+      "sourceBounces.description": "Maximum reflection bounces per source ray",
+      "soundDirectionEvaluation": "Sound Direction Redirection",
+      "soundDirectionEvaluation.description": "Redirects occluded sounds toward doorways and corridors",
+      "updateMovingSounds": "Update Moving Sounds",
+      "updateMovingSounds.description": "Continuously re-evaluates long and moving sounds"
     }
   }
 }

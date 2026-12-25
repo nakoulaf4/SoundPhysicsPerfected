@@ -162,23 +162,62 @@ public class Config {
     @CustomDescription("yacl3.config.unbound_sound_physics:config.showF3Overlay.description")
     @SerialEntry public boolean showF3Overlay = true;
 
-    // Realistic Multi-Bus Acoustic Physics (SPR-calibrated defaults)
+    // Realistic Multi-Bus Acoustic Physics (SPR-calibrated defaults, editable in YACL)
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.1f, max = 3.0f, step = 0.05f)
     @SerialEntry public float reverbGain = 1.0f;
+
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.1f, max = 2.0f, step = 0.05f)
     @SerialEntry public float reverbBrightness = 1.0f;
+
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.2f, max = 8.0f, step = 0.1f)
     @SerialEntry public float reverbDistance = 1.5f;
+
     @SerialEntry public float reverbAttenuationDistance = 0.0f;
+
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.1f, max = 4.0f, step = 0.05f)
     @SerialEntry public float blockAbsorption = 1.0f;
+
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.0f, max = 2.0f, step = 0.05f)
     @SerialEntry public float occlusionVariation = 0.35f;
+
     @SerialEntry public float maxOcclusion = 64.0f;
     @SerialEntry public float nonFullBlockOcclusionFactor = 0.25f;
+
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.0f, max = 5.0f, step = 0.1f)
     @SerialEntry public float airAbsorption = 1.0f;
+
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.0f, max = 1.0f, step = 0.05f)
     @SerialEntry public float underwaterFilter = 0.9f;
+
+    @AutoGen(category = "general", group = "engine")
+    @FloatSlider(min = 0.1f, max = 1.5f, step = 0.05f)
     @SerialEntry public float attenuationFactor = 1.0f;
+
+    @AutoGen(category = "general", group = "engine")
+    @IntSlider(min = 8, max = 64, step = 4)
     @SerialEntry public int sourceRays = 32;
+
+    @AutoGen(category = "general", group = "engine")
+    @IntSlider(min = 1, max = 8, step = 1)
     @SerialEntry public int sourceBounces = 4;
+
+    @AutoGen(category = "general", group = "engine")
+    @Boolean(formatter = Boolean.Formatter.ON_OFF, colored = true)
     @SerialEntry public boolean soundDirectionEvaluation = true;
+
     @SerialEntry public boolean redirectNonOccludedSounds = false;
+
+    @AutoGen(category = "general", group = "engine")
+    @Boolean(formatter = Boolean.Formatter.ON_OFF, colored = true)
     @SerialEntry public boolean updateMovingSounds = true;
+
     @SerialEntry public int soundUpdateInterval = 4;
     @SerialEntry public boolean evaluateAmbientSounds = false;
 

@@ -1,5 +1,6 @@
 package com.redsmods.sound_physics_perfected.acoustic.mc;
 
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
@@ -9,14 +10,14 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 
 /**
  * Client-thread facade that bakes Minecraft chunks/sections and pushes deltas to WorldSyncQueue.
- * Never called from the audio-raytrace worker thread.
+ * Tracks synced chunk keys so chunks arriving asynchronously after login or under chunk-mod hooks
+ * are guaranteed to enter the acoustic toroidal voxel grid.
  */
 public final class ClientWorldBridge {
     private static final SectionBaker BAKER = new SectionBaker();
     private static final WorldSyncQueue SYNC_QUEUE = new WorldSyncQueue();
+    private static final LongOpenHashSet SYNCED_CHUNKS = new LongOpenHashSet(256);
     private static volatile ClientLevel trackedLevel = null;
-    private static int lastCenterChunkX = Integer.MIN_VALUE;
-    private static int lastCenterChunkZ = Integer.MIN_VALUE;
 
     private ClientWorldBridge() {}
 
@@ -28,43 +29,28 @@ public final class ClientWorldBridge {
         if (level == null) {
             if (trackedLevel != null) {
                 trackedLevel = null;
-                lastCenterChunkX = Integer.MIN_VALUE;
-                lastCenterChunkZ = Integer.MIN_VALUE;
+                SYNCED_CHUNKS.clear();
                 SYNC_QUEUE.requestClear();
             }
             return;
         }
-        int r = Math.min(Math.max(radiusChunks, 2), 7);
+        int r = Math.min(Math.max(radiusChunks, 3), 7);
         if (level != trackedLevel) {
             trackedLevel = level;
-            lastCenterChunkX = listenerChunkX;
-            lastCenterChunkZ = listenerChunkZ;
+            SYNCED_CHUNKS.clear();
             SYNC_QUEUE.requestClear();
-            for (int cx = listenerChunkX - r; cx <= listenerChunkX + r; cx++) {
-                for (int cz = listenerChunkZ - r; cz <= listenerChunkZ + r; cz++) {
-                    LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                    if (chunk != null) {
-                        onChunkLoaded(chunk);
-                    }
-                }
-            }
-            return;
         }
 
-        // Incremental boundary-layer sync when listener crosses a chunk border
-        if (listenerChunkX != lastCenterChunkX || listenerChunkZ != lastCenterChunkZ) {
-            int oldX = lastCenterChunkX;
-            int oldZ = lastCenterChunkZ;
-            lastCenterChunkX = listenerChunkX;
-            lastCenterChunkZ = listenerChunkZ;
-            for (int cx = listenerChunkX - r; cx <= listenerChunkX + r; cx++) {
-                for (int cz = listenerChunkZ - r; cz <= listenerChunkZ + r; cz++) {
-                    boolean wasInside = Math.abs(cx - oldX) <= r && Math.abs(cz - oldZ) <= r;
-                    if (!wasInside) {
-                        LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
-                        if (chunk != null) {
-                            onChunkLoaded(chunk);
-                        }
+        // Verify every loaded chunk in radius r is synced (O(r^2) primitive hash lookup, ~1 us/tick).
+        // Guarantees chunks that finished loading after tick 1 are never missed.
+        for (int cx = listenerChunkX - r; cx <= listenerChunkX + r; cx++) {
+            for (int cz = listenerChunkZ - r; cz <= listenerChunkZ + r; cz++) {
+                long key = ChunkPos.asLong(cx, cz);
+                if (!SYNCED_CHUNKS.contains(key)) {
+                    LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+                    if (chunk != null) {
+                        SYNCED_CHUNKS.add(key);
+                        onChunkLoaded(chunk);
                     }
                 }
             }
@@ -83,6 +69,7 @@ public final class ClientWorldBridge {
         if (level == null || pos == null || level != trackedLevel) return;
         LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
         if (chunk != null) {
+            SYNCED_CHUNKS.add(pos.toLong());
             onChunkLoaded(chunk);
         }
     }
@@ -93,21 +80,37 @@ public final class ClientWorldBridge {
         int minSectionY = getMinSectionY(chunk);
         LevelChunkSection[] sections = chunk.getSections();
         for (int i = 0; i < sections.length; i++) {
-            LevelChunkSection section = sections[i];
-            int sy = minSectionY + i;
-            if (section == null || section.hasOnlyAir()) {
-                SYNC_QUEUE.enqueueSectionUpload(pos.x, sy, pos.z, 0L, null);
-                continue;
-            }
-            short[] voxels = SYNC_QUEUE.borrowVoxelArray();
-            long macroMask = BAKER.bake(section, voxels);
-            SYNC_QUEUE.enqueueSectionUpload(pos.x, sy, pos.z, macroMask, voxels);
+            bakeAndEnqueueSection(pos.x, minSectionY + i, pos.z, sections[i]);
         }
+    }
+
+    public static void onSectionDirty(ClientLevel level, int sx, int sy, int sz) {
+        if (level == null || level != trackedLevel) return;
+        LevelChunk chunk = level.getChunkSource().getChunkNow(sx, sz);
+        if (chunk == null) return;
+        int minSectionY = getMinSectionY(chunk);
+        int idx = sy - minSectionY;
+        LevelChunkSection[] sections = chunk.getSections();
+        if (idx >= 0 && idx < sections.length) {
+            SYNCED_CHUNKS.add(ChunkPos.asLong(sx, sz));
+            bakeAndEnqueueSection(sx, sy, sz, sections[idx]);
+        }
+    }
+
+    private static void bakeAndEnqueueSection(int sx, int sy, int sz, LevelChunkSection section) {
+        if (section == null || section.hasOnlyAir()) {
+            SYNC_QUEUE.enqueueSectionUpload(sx, sy, sz, 0L, null);
+            return;
+        }
+        short[] voxels = SYNC_QUEUE.borrowVoxelArray();
+        long macroMask = BAKER.bake(section, voxels);
+        SYNC_QUEUE.enqueueSectionUpload(sx, sy, sz, macroMask, voxels);
     }
 
     public static void onChunkUnloaded(ClientLevel level, LevelChunk chunk) {
         if (level == null || chunk == null || level != trackedLevel) return;
         ChunkPos pos = chunk.getPos();
+        SYNCED_CHUNKS.remove(pos.toLong());
         int minSectionY = getMinSectionY(chunk);
         int count = chunk.getSections().length;
         for (int i = 0; i < count; i++) {
@@ -123,8 +126,7 @@ public final class ClientWorldBridge {
 
     public static void onWorldDisconnect() {
         trackedLevel = null;
-        lastCenterChunkX = Integer.MIN_VALUE;
-        lastCenterChunkZ = Integer.MIN_VALUE;
+        SYNCED_CHUNKS.clear();
         SYNC_QUEUE.requestClear();
     }
 }

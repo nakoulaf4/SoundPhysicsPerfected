@@ -8,7 +8,7 @@
 //! - Temporally amortized QMC listener room pass (optional via ENGINE_FLAG_SKIP_LISTENER_PASS)
 //! - Per-source slerp direction smoothing + underwater detection for both listener and source
 
-use crate::dda::{has_line_of_sight, trace_first_hit, trace_occlusion_segment};
+use crate::dda::{has_line_of_sight, trace_first_hit_ignoring, trace_occlusion_segment};
 use crate::protocol::{
     write_frame_out_header, write_source_out, FrameInHeader, ReverbParams, SourceIn, SourceOut,
     ENGINE_FLAG_DISABLE_AMORTIZATION, ENGINE_FLAG_DISABLE_CACHE, ENGINE_FLAG_DISABLE_DIRECTION_EVAL,
@@ -525,6 +525,10 @@ impl AcousticWorld {
             true
         };
 
+        let src_vx = floor_i32(src.x);
+        let src_vy = floor_i32(src.y);
+        let src_vz = floor_i32(src.z);
+
         if num_rays > 0 {
             let rcp_total_rays = 1.0 / ((num_rays as f32) * (ray_bounces as f32));
             let max_airspace_len = max_ray_dist * 2.0;
@@ -538,7 +542,7 @@ impl AcousticWorld {
                 let mut rdy = cos_lat * lon.sin();
                 let mut rdz = lat.sin();
 
-                let hit = trace_first_hit(
+                let hit = trace_first_hit_ignoring(
                     &self.grid,
                     &self.lut,
                     src.x,
@@ -548,6 +552,10 @@ impl AcousticWorld {
                     rdy,
                     rdz,
                     max_ray_dist,
+                    true,
+                    src_vx,
+                    src_vy,
+                    src_vz,
                 );
                 if !hit.hit {
                     continue;
@@ -556,6 +564,9 @@ impl AcousticWorld {
                 let mut last_hx = hit.hit_x;
                 let mut last_hy = hit.hit_y;
                 let mut last_hz = hit.hit_z;
+                let mut last_vx = hit.hit_vx;
+                let mut last_vy = hit.hit_vy;
+                let mut last_vz = hit.hit_vz;
                 let mut last_nx = hit.normal_x;
                 let mut last_ny = hit.normal_y;
                 let mut last_nz = hit.normal_z;
@@ -595,7 +606,7 @@ impl AcousticWorld {
                     let oy = last_hy + last_ny * 0.002;
                     let oz = last_hz + last_nz * 0.002;
 
-                    let next_hit = trace_first_hit(
+                    let next_hit = trace_first_hit_ignoring(
                         &self.grid,
                         &self.lut,
                         ox,
@@ -605,6 +616,10 @@ impl AcousticWorld {
                         ndy,
                         ndz,
                         max_ray_dist,
+                        true,
+                        last_vx,
+                        last_vy,
+                        last_vz,
                     );
 
                     let block_refl = last_refl;
@@ -622,6 +637,9 @@ impl AcousticWorld {
                         last_hx = next_hit.hit_x;
                         last_hy = next_hit.hit_y;
                         last_hz = next_hit.hit_z;
+                        last_vx = next_hit.hit_vx;
+                        last_vy = next_hit.hit_vy;
+                        last_vz = next_hit.hit_vz;
                         last_nx = next_hit.normal_x;
                         last_ny = next_hit.normal_y;
                         last_nz = next_hit.normal_z;
