@@ -1,40 +1,155 @@
 package com.redsmods.sound_physics_perfected.config;
 
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.stream.JsonReader;
 import com.redsmods.sound_physics_perfected.ReverbHelpers.LegacyReverb;
-import dev.isxander.yacl3.api.Option;
-import dev.isxander.yacl3.api.controller.ControllerBuilder;
-import dev.isxander.yacl3.api.controller.StringControllerBuilder;
-import dev.isxander.yacl3.config.v2.api.ConfigClassHandler;
-import dev.isxander.yacl3.config.v2.api.ConfigField;
+import com.redsmods.sound_physics_perfected.SoundPhysicsPerfected;
 import dev.isxander.yacl3.config.v2.api.SerialEntry;
 import dev.isxander.yacl3.config.v2.api.autogen.*;
 import dev.isxander.yacl3.config.v2.api.autogen.Boolean;
-import dev.isxander.yacl3.config.v2.api.serializer.GsonConfigSerializerBuilder;
-import dev.isxander.yacl3.platform.YACLPlatform;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.Serial;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 public class Config {
-    public static final ConfigClassHandler<Config> CONFIG = ConfigClassHandler.createBuilder(Config.class)
-            .id(YACLPlatform.rl("unbound_sound_physics", "config"))
-            .serializer(config -> GsonConfigSerializerBuilder.create(config)
-                    .setPath(YACLPlatform.getConfigDir().resolve("UnboundSoundPhysics.json5"))
-                    .setJson5(true)
-                    .build())
-            .build();
+    private static final Gson FALLBACK_GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final boolean YACL_PRESENT = detectYacl();
+    private static volatile boolean usingYacl = false;
+    private static volatile Config fallbackInstance = null;
 
+    private static boolean detectYacl() {
+        try {
+            ClassLoader cl = Config.class.getClassLoader();
+            Class.forName("dev.isxander.yacl3.config.v2.api.ConfigClassHandler", false, cl);
+            Class.forName("org.quiltmc.parsers.json.gson.GsonWriter", false, cl);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean hasConfigScreen() {
+        return YACL_PRESENT && usingYacl;
+    }
+
+    public static synchronized void load() {
+        if (YACL_PRESENT) {
+            try {
+                YaclConfigBridge.load();
+                usingYacl = true;
+                return;
+            } catch (Throwable t) {
+                SoundPhysicsPerfected.DEBUG_LOGGER.warn("YACL config unavailable ({}), using standalone JSON config.", t.toString());
+                usingYacl = false;
+            }
+        }
+        fallbackInstance = loadStandalone();
+    }
+
+    public static synchronized void save() {
+        if (usingYacl) {
+            try {
+                YaclConfigBridge.save();
+                return;
+            } catch (Throwable t) {
+                SoundPhysicsPerfected.DEBUG_LOGGER.warn("Failed saving via YACL ({}), falling back to standalone JSON.", t.toString());
+                usingYacl = false;
+            }
+        }
+        saveStandalone(getInstance());
+    }
 
     public static Screen configScreen(@Nullable Screen parent) {
-        return CONFIG.generateGui().generateScreen(parent);
+        if (usingYacl) {
+            try {
+                return YaclConfigBridge.createScreen(parent);
+            } catch (Throwable t) {
+                SoundPhysicsPerfected.DEBUG_LOGGER.warn("Failed opening YACL config screen: {}", t.toString());
+            }
+        }
+        return parent;
     }
 
     public static Config getInstance() {
-        return CONFIG.instance();
+        if (usingYacl) {
+            return YaclConfigBridge.instance();
+        }
+        Config inst = fallbackInstance;
+        if (inst == null) {
+            synchronized (Config.class) {
+                inst = fallbackInstance;
+                if (inst == null) {
+                    load();
+                    inst = usingYacl ? YaclConfigBridge.instance() : fallbackInstance;
+                }
+            }
+        }
+        return inst != null ? inst : new Config();
+    }
+
+    private static Path resolveStandaloneConfigPath() {
+        Path gameDir;
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            gameDir = (mc != null && mc.gameDirectory != null) ? mc.gameDirectory.toPath() : Path.of(".");
+        } catch (Throwable ignored) {
+            gameDir = Path.of(".");
+        }
+        Path cfgDir = gameDir.resolve("config");
+        Path json5 = cfgDir.resolve("UnboundSoundPhysics.json5");
+        if (Files.isRegularFile(json5)) {
+            return json5;
+        }
+        return cfgDir.resolve("UnboundSoundPhysics.json");
+    }
+
+    private static Config loadStandalone() {
+        Path path = resolveStandaloneConfigPath();
+        if (Files.isRegularFile(path)) {
+            try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+                JsonReader jr = new JsonReader(reader);
+                jr.setLenient(true);
+                Config parsed = FALLBACK_GSON.fromJson(jr, Config.class);
+                if (parsed != null) {
+                    if (parsed.acousticBackend == null) parsed.acousticBackend = AcousticBackendMode.AUTO;
+                    if (parsed.attenuationType == null) parsed.attenuationType = RedsAttenuationType.VERCIDIUM_LINEAR;
+                    if (parsed.debug == null) parsed.debug = DebugType.OFF;
+                    if (parsed.reverbTuning == null) parsed.reverbTuning = DebugType.OFF;
+                    if (parsed.legacyReverb == null) parsed.legacyReverb = LegacyReverb.MODERN;
+                    if (parsed.soundBlacklist == null) parsed.soundBlacklist = new ArrayList<>();
+                    if (parsed.soundTickBlacklist == null) parsed.soundTickBlacklist = new ArrayList<>();
+                    return parsed;
+                }
+            } catch (Throwable t) {
+                SoundPhysicsPerfected.DEBUG_LOGGER.warn("Failed reading {}, using defaults: {}", path, t.toString());
+            }
+        }
+        Config defaults = new Config();
+        saveStandalone(defaults);
+        return defaults;
+    }
+
+    private static void saveStandalone(Config cfg) {
+        if (cfg == null) return;
+        Path path = resolveStandaloneConfigPath();
+        try {
+            Files.createDirectories(path.getParent());
+            try (Writer writer = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+                FALLBACK_GSON.toJson(cfg, writer);
+            }
+        } catch (IOException e) {
+            SoundPhysicsPerfected.DEBUG_LOGGER.warn("Failed saving config to {}: {}", path, e.getMessage());
+        }
     }
 
     @AutoGen(category = "general", group = "engine")
@@ -141,32 +256,18 @@ public class Config {
     @CustomDescription("yacl3.config.unbound_sound_physics:config.maxSounds.description")
     @SerialEntry public int maxSounds = 100;
 
-    public static class StringValueFactory implements ListGroup.ValueFactory<String> {
-        @Override
-        public String provideNewValue() {
-            return ""; // Default value for new entries
-        }
-    }
-
-    public static class StringControllerFactory implements ListGroup.ControllerFactory<String> {
-        @Override
-        public ControllerBuilder<String> createController(ListGroup listGroup, ConfigField<List<String>> configField, OptionAccess optionAccess, Option<String> option) {
-            return StringControllerBuilder.create(option);
-        }
-    }
-
     @AutoGen(category = "blacklist", group = "main")
     @EnumCycler
     @CustomDescription("yacl3.config.unbound_sound_physics:config.debug.description")
     @SerialEntry public DebugType debug = DebugType.OFF;
 
     @AutoGen(category = "blacklist")
-    @ListGroup(valueFactory = StringValueFactory.class, controllerFactory = StringControllerFactory.class)
+    @ListGroup(valueFactory = YaclConfigBridge.StringValueFactory.class, controllerFactory = YaclConfigBridge.StringControllerFactory.class)
     @CustomDescription("yacl3.config.unbound_sound_physics:config.soundBlacklist.description")
     @SerialEntry public List<String> soundBlacklist = new ArrayList<>();
 
     @AutoGen(category = "blacklist")
-    @ListGroup(valueFactory = StringValueFactory.class, controllerFactory = StringControllerFactory.class)
+    @ListGroup(valueFactory = YaclConfigBridge.StringValueFactory.class, controllerFactory = YaclConfigBridge.StringControllerFactory.class)
     @CustomDescription("yacl3.config.unbound_sound_physics:config.soundTickBlacklist.description")
     @SerialEntry public List<String> soundTickBlacklist = new ArrayList<>();
 

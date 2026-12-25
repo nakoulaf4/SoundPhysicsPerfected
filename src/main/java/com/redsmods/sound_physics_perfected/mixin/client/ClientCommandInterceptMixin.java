@@ -46,7 +46,7 @@ public abstract class ClientCommandInterceptMixin {
             case "status" -> mc.player.displayClientMessage(Component.literal(pipeline.formatDetailedStatus()), false);
             case "overlay" -> {
                 cfg.showF3Overlay = !cfg.showF3Overlay;
-                Config.CONFIG.save();
+                Config.save();
                 mc.player.displayClientMessage(Component.literal("[USP] F3 overlay: " + (cfg.showF3Overlay ? "ON" : "OFF")), false);
             }
             case "reload" -> {
@@ -68,7 +68,7 @@ public abstract class ClientCommandInterceptMixin {
                         return;
                     }
                 }
-                Config.CONFIG.save();
+                Config.save();
                 pipeline.requestBackendReload();
                 mc.player.displayClientMessage(Component.literal("[USP] Switched backend mode to " + cfg.acousticBackend + "."), false);
             }

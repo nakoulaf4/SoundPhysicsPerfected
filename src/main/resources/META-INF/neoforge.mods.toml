@@ -11,23 +11,23 @@ authors = "nakoulaf4 (fork of Sound Physics Perfected by RedLife, MIT)"
 description = "${description}"
 logoFile = "assets/${id}/icon.png"
 
-[["dependencies.${id}"]]
+[[dependencies.${id}]]
 modId = "neoforge"
 type = "required"
 versionRange = "[${forge_version},)"
 ordering = "NONE"
 side = "CLIENT"
 
-[["dependencies.${id}"]]
+[[dependencies.${id}]]
 modId = "minecraft"
 type = "required"
 versionRange = "${mcdep}"
 ordering = "NONE"
 side = "CLIENT"
 
-[["dependencies.${id}"]]
+[[dependencies.${id}]]
 modId = "yet_another_config_lib_v3"
-type = "required"
+type = "optional"
 versionRange = "[${yacl_version},)"
 ordering = "BEFORE"
 side = "CLIENT"

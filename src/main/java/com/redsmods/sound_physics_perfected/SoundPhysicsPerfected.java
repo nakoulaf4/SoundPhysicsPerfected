@@ -39,22 +39,26 @@ public class SoundPhysicsPerfected /*? if fabric {*/ /*implements ModInitializer
     //? if fabric {
     /*@Override
     public void onInitialize() {
-        Config.CONFIG.load();
+        Config.load();
     }
     *///?}
 
     //? if neoforge {
     public SoundPhysicsPerfected() {
-        Config.CONFIG.load();
-        ModLoadingContext.get().registerExtensionPoint(IConfigScreenFactory.class, () -> (client, parent) -> Config.configScreen(parent));
+        Config.load();
+        if (Config.hasConfigScreen()) {
+            ModLoadingContext.get().registerExtensionPoint(IConfigScreenFactory.class, () -> (client, parent) -> Config.configScreen(parent));
+        }
     }
 	//?}
     //? if forge {
     /*public SoundPhysicsPerfected() {
-        Config.CONFIG.load();
-        ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class, () -> new ConfigScreenHandler.ConfigScreenFactory(
-                (mc, parent) -> Config.CONFIG.generateGui().generateScreen(parent)
-        ));
+        Config.load();
+        if (Config.hasConfigScreen()) {
+            ModLoadingContext.get().registerExtensionPoint(ConfigScreenHandler.ConfigScreenFactory.class, () -> new ConfigScreenHandler.ConfigScreenFactory(
+                    (mc, parent) -> Config.configScreen(parent)
+            ));
+        }
     }
     *///?}
 }

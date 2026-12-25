@@ -29,13 +29,13 @@
 		"fabricloader": "*",
 		"minecraft": "${mcdep}",
 		"java": ">=17",
-		"fabric-api": "*",
-		"yet_another_config_lib_v3": ">=${yacl_version}"
+		"fabric-api": "*"
 	},
 	"breaks": {
 
 	},
 	"suggests": {
+		"yet_another_config_lib_v3": ">=${yacl_version}",
 		"voicechat": ">=${mcdep}-${voicechat_api_version}"
 	},
 	"custom": {
